@@ -82,7 +82,7 @@ e2e/                   E2E 테스트 (Playwright) — helpers, fixtures, tests/{
 | Counseling (상담 기록) | 스태프↔재원생 상담 내역 기록. types: admission/career/etc | Consultation과 혼동 금지 |
 | 재원생 (student) | 등록된 학생. 계정 상태: `pending→active→inactive` | User(시스템 사용자)와 구분 |
 | 스태프 | admin · assistant 통칭. `isStaffRole()`로 판별. `mentor`는 폐지된 역할(2026-11) — 데이터에만 남고 권한 없음(코드 `STAFF_ROLES`·DB `is_staff()`·정책 모두 제외, 스태프 로그인 거부) | |
-| Notice | 공지사항. visibility: `public`(전체 공개) vs `members_only`(회원 공개) | 비로그인은 public만 조회 |
+| Notice | 공지사항. visibility: `public`(전체 공개) vs `members_only`(회원 공개) | 비로그인·승인 대기·비활성 계정은 public만 조회 (RLS, 063) |
 | MealPeriod | 도시락 신청 기간. selection: `weekday`(요일) vs `date`(날짜) | |
 | Question | 재원생 Q&A. status: `pending→answered` | |
 
