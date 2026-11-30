@@ -44,7 +44,7 @@ src/app/               대부분의 페이지가 최상위에 직접 위치: blo
                        guide, my, system, login, auth, privacy, terms, pending-approval, account-inactive
 src/app/(public)/      about, reviews (목록)
 src/app/(member)/      meal, reviews/write
-src/app/admin/         어드민 (admin/mentor 권한, /admin/guide만 assistant 허용)
+src/app/admin/         어드민 (admin 권한, /admin/guide·/admin/consultations는 assistant 허용)
 src/app/landing/[slug]/ 광고 랜딩 HTML 게이트웨이 (Route Handler, landing_pages 테이블)
 src/app/api/           Route Handlers: auth/staff-login, admin/create-staff, consult, notify,
                        webhook/lead (랜딩 리드), meta/pageview (CAPI PageView)
@@ -70,7 +70,7 @@ e2e/                   E2E 테스트 (Playwright) — helpers, fixtures, tests/{
 | 선택 | `NEXT_PUBLIC_GA_MEASUREMENT_ID` | GA4 미로드 (`GoogleAnalytics.tsx`, 랜딩 게이트웨이). `/admin`에서는 항상 미로드 |
 | 선택 | `NEXT_PUBLIC_KAKAO_MAP_API_KEY` | 소개 페이지 카카오 지도(`LocationSection`) 미표시 |
 | 미사용 | `REVALIDATE_SECRET` | `.env.example`·`.env.local`에 있으나 현재 코드에서 참조 없음 |
-| E2E | `.env.test`의 `TEST_{ADMIN,MENTOR,ASSISTANT}_{USERNAME,PASSWORD}` | 인증 E2E 실패 |
+| E2E | `.env.test`의 `TEST_{ADMIN,ASSISTANT}_{USERNAME,PASSWORD}` | 인증 E2E 실패 |
 | Edge Function (Supabase secrets, `.env.local` 아님) | `ADMIN_PHONE`, `KAKAO_CHANNEL_ID`, `SMS_API_KEY`, `SMS_API_SECRET`, `SMS_SENDER_PHONE` | 알림톡/SMS 발송용 |
 
 환경변수를 추가하면 `.env.example`에도 이름을 추가한다.
@@ -81,7 +81,7 @@ e2e/                   E2E 테스트 (Playwright) — helpers, fixtures, tests/{
 | Consultation (상담 신청) | 외부 방문자의 입소/견학 문의(웹 신청 + 스태프 수동 접수). status: `new→contacted→done`. `phone`은 주 연락처(알림톡·중복 방지가 사용), `phone_owner`(student/parent)·`alt_phone`으로 학생·학부모 번호를 구분. 종료 결과 `outcome`(enrolled/not_enrolled/no_contact)이 `enrolled`·`closed_at`·`purge_after`를 함께 정한다(`closeConsultation`). 대상 판정 `is_target`·`exclude_reason`은 별도 — 광고 성과 집계용. 연락 내용은 `consultation_logs`(RPC `add_consultation_log`, 실제 상담 일시 `contacted_at`, 메모는 상태를 바꾸지 않음) | Counseling과 **별개** 도메인 |
 | Counseling (상담 기록) | 스태프↔재원생 상담 내역 기록. types: admission/career/etc | Consultation과 혼동 금지 |
 | 재원생 (student) | 등록된 학생. 계정 상태: `pending→active→inactive` | User(시스템 사용자)와 구분 |
-| 스태프 | admin · mentor · assistant 통칭. `isStaffRole()`로 판별 | |
+| 스태프 | admin · assistant 통칭. `isStaffRole()`로 판별. `mentor`는 폐지된 역할(2026-11) — 데이터에만 남고 권한 없음(코드 `STAFF_ROLES`·DB `is_staff()`·정책 모두 제외, 스태프 로그인 거부) | |
 | Notice | 공지사항. visibility: `public`(전체 공개) vs `members_only`(회원 공개) | 비로그인은 public만 조회 |
 | MealPeriod | 도시락 신청 기간. selection: `weekday`(요일) vs `date`(날짜) | |
 | Question | 재원생 Q&A. status: `pending→answered` | |
@@ -148,18 +148,17 @@ e2e/                   E2E 테스트 (Playwright) — helpers, fixtures, tests/{
 |------|------|----------|------|
 | student | 공개 + 재원생 페이지 | `isStudent()` | status=active 필수 |
 | assistant | + /admin/guide, /admin/consultations | `isStaffRole()` | 사이드바에 상담·질문(→`/questions`)·매뉴얼만 표시. 상담은 조회·문의 접수·기록만(종료·판정·연결·삭제는 admin) |
-| mentor | + /admin/* 전체 | `hasAdminAccess()` | admin과 동일 권한 |
-| admin | /admin/* 전체 | `hasAdminAccess()` | mentor와 동일 권한 |
+| admin | /admin/* 전체 | `hasAdminAccess()` | |
 
 **권한 레이어 (3단계)**:
 1. **middleware.ts** — 서버 사이드 라우트 보호 (SSoT)
    - `PROTECTED_ROUTES`: 로그인 필수 (`/guide`, `/questions`, `/meal`, `/my`, `/reviews/write`)
    - `/notices`는 비로그인 접근 허용 (visibility='public' 게시글만 표시)
    - `/manual`은 비로그인 접근 허용 (type='manual' + is_visible=true 섹션만 표시, 스태프는 ?tab=onboarding 추가 노출)
-   - `ADMIN_ROUTES`: admin/mentor 필수 (`/admin`)
+   - `ADMIN_ROUTES`: admin 필수 (`/admin`)
    - `ASSISTANT_ROUTES`: staff 필수 (`/admin/guide`, `/admin/consultations`)
    - 위 3개 목록은 `src/lib/constants.ts`에 있지만, 아래 재원생/스태프 전용 라우트는 `middleware.ts` 안에 하드코딩되어 있다
-   - 재원생 전용 라우트: `/meal`, `/reviews/write`, `/questions/new` — 스태프 접근 차단 (admin/mentor→`/admin`, assistant→홈)
+   - 재원생 전용 라우트: `/meal`, `/reviews/write`, `/questions/new` — 스태프 접근 차단 (admin→`/admin`, assistant→홈)
    - 스태프 전용 라우트: `/guide` — 학생 접근 차단 (스태프는 `/manual?tab=onboarding`으로 리다이렉트)
    - `/manual` 페이지에서 스태프 전용 온보딩 탭 제공 (`?tab=onboarding`), 학생에게는 탭 미노출
    - **스태프 비밀번호 강제 변경**: `profiles.must_change_password=true`인 스태프는 보호 라우트 접근 시 `/my?force_password_change=1`로 강제 이동 (그 URL만 허용). 변경 완료 시 query 자동 제거
@@ -168,12 +167,12 @@ e2e/                   E2E 테스트 (Playwright) — helpers, fixtures, tests/{
    - 위 검사는 보호 라우트(`PROTECTED_ROUTES`·`ADMIN_ROUTES`) 진입 시에만 수행된다. 공개 페이지에서는 프로필을 조회하지 않음 (예외: 두 상태 안내 페이지는 status만 조회)
 2. **admin/layout.tsx** — 클라이언트 사이드 이중 체크
    - `ASSISTANT_ROUTES`(`/admin/guide`, `/admin/consultations`): `isStaff` 체크 (assistant 허용)
-   - 그 외 `/admin/*`: `canAccessAdmin` 체크 (admin+mentor만)
+   - 그 외 `/admin/*`: `canAccessAdmin` 체크 (admin만)
 3. **AdminSidebar.tsx** — 역할별 메뉴 필터링
    - assistant: `assistantVisible: true`인 메뉴만 표시 (`assistantOnly` 항목은 조교에게만 — 질문방 링크)
-   - admin/mentor: 전체 메뉴 표시
+   - admin: 전체 메뉴 표시
 
-**질문 관리 권한**: 질문 답변/고정/답변 삭제는 `canAccessAdmin`(admin+mentor)만 가능. assistant는 불가. 마지막 답변 삭제 시 질문 상태가 `pending`으로 자동 복원.
+**질문 관리 권한**: 답변 작성은 스태프 전체(`/questions/[id]`, 본인 질문 제외). 질문 고정·답변 삭제·질문 삭제·어드민 질문 관리(`/admin/questions`)는 `canAccessAdmin`(admin)만. 마지막 답변 삭제 시 질문 상태가 `pending`으로 자동 복원.
 
 ### 상태 관리
 - `useUserStore` (Zustand + sessionStorage persist). `isLoading`은 persist 제외
@@ -183,8 +182,8 @@ e2e/                   E2E 테스트 (Playwright) — helpers, fixtures, tests/{
 클라이언트는 식별자(questionId/noticeId)만 `/api/notify`에 전송 → 서버가 권한 검사·수신자·본문을 DB로 재계산 후 Edge Function 호출 (상담 신청만 `/api/consult` 경유). 클라이언트에서 메시지 본문·수신자 직접 전송 금지.
 ```
 상담 신청 → /api/consult · /api/webhook/lead → notify-consult → 관리자 알림톡 + (광고 랜딩 리드만) 신청자 안내 알림톡(실패 시 LMS)
-재원생 질문 → /api/notify → notify-question   → 멘토 알림톡
-멘토 답변 → /api/notify → notify-answer       → 재원생 알림톡 (active만)
+재원생 질문 → /api/notify → notify-question   → 활성 원장(admin) 알림톡
+스태프 답변 → /api/notify → notify-answer       → 재원생 알림톡 (active만. 승인 템플릿 변수명이 `멘토이름`이라 코드의 mentorName은 유지)
 공지 발행 → /api/notify → send-kakao-alimtalk → 재원생/학부모
 ```
 - 신청자 안내: 알림톡 템플릿(`lead-guides.ts`의 `alimtalk`)이 있으면 알림톡을 먼저 보내고 요청이 실패하면 LMS, 없으면 LMS. 알림톡 본문·버튼은 Solapi에 등록된 승인 템플릿이 정하므로 바꾸려면 재검수가 필요하다. `consultations.source`가 `supabase/functions/_shared/lead-guides.ts`의 키(랜딩 slug)일 때만 발송. 같은 번호·같은 안내는 30일 안에 재발송하지 않음(`notification_logs.metadata.guide`). 본문은 LMS 한도 2,000바이트(한글 2바이트) 이하. 문구를 바꾸면 Edge Function을 다시 배포해야 반영된다
@@ -276,18 +275,18 @@ phase{N}-{name}-tasks.md    ← 작업 목록, 완료 기록
 e2e/
   fixtures/       auth.fixture.ts, test-data.fixture.ts
   helpers/        login.helper.ts, navigation.helper.ts, supabase.helper.ts
-  global-setup.ts    계정 잠금 해제 → storageState 저장 (admin/mentor/assistant)
+  global-setup.ts    계정 잠금 해제 → storageState 저장 (admin/assistant)
   global-teardown.ts 테스트 데이터 정리
   tests/
     public/       홈, 네비게이션, 상담 신청 (인증 불필요)
     auth/         스태프 로그인, 라우트 보호, 역할별 권한
     admin/        대시보드, 공지 CRUD, 질문 관리 (admin storageState)
-    member/       공지, 질문, 마이페이지 (mentor storageState)
+    member/       공지, 질문, 마이페이지 (재원생 세션이 없어 assistant storageState)
 ```
 
 ### 환경 설정
 - `.env.local`: Supabase URL/Key (dev 서버용)
-- `.env.test`: 테스트 계정 (TEST_ADMIN_*, TEST_MENTOR_*, TEST_ASSISTANT_*)
+- `.env.test`: 테스트 계정 (TEST_ADMIN_*, TEST_ASSISTANT_*)
 - `#` 포함 비밀번호는 `.env.test`에서 반드시 따옴표로 감싸기
 - `e2e/.auth/`: storageState 파일 (gitignore됨, globalSetup에서 자동 생성)
 

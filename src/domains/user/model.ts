@@ -12,6 +12,7 @@ import { z } from "zod";
 // 상수
 // ─────────────────────────────────────────────
 
+// MENTOR: 폐지된 역할(2026-11). DB 데이터에 남아 있어 타입에서는 유지하되 권한은 없다
 export const UserRole = {
   STUDENT: "student",
   ASSISTANT: "assistant",

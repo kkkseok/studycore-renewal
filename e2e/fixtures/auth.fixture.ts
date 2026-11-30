@@ -7,7 +7,6 @@ import { loginAsStaff, getStaffCredentials } from "../helpers/login.helper";
  */
 type AuthFixtures = {
   adminPage: Page;
-  mentorPage: Page;
   assistantPage: Page;
 };
 
@@ -16,21 +15,6 @@ export const test = base.extend<AuthFixtures>({
     const credentials = getStaffCredentials("admin");
     if (!credentials) {
       throw new Error("TEST_ADMIN_USERNAME / TEST_ADMIN_PASSWORD 환경변수 필요");
-    }
-
-    const context = await browser.newContext();
-    const page = await context.newPage();
-    await loginAsStaff(page, credentials);
-    await use(page);
-    await context.close();
-  },
-
-  mentorPage: async ({ browser }, use) => {
-    const credentials = getStaffCredentials("mentor");
-    if (!credentials) {
-      throw new Error(
-        "TEST_MENTOR_USERNAME / TEST_MENTOR_PASSWORD 환경변수 필요"
-      );
     }
 
     const context = await browser.newContext();

@@ -9,17 +9,21 @@ export interface StaffCredentials {
  * 스태프 로그인 수행
  */
 export async function loginAsStaff(page: Page, credentials: StaffCredentials) {
-  await page.goto("/login", { waitUntil: "networkidle" });
-
-  // Staff 로그인 버튼이 렌더링될 때까지 대기 (hydration 완료)
+  // "Staff 로그인"은 토글 버튼이다. 개발 서버가 다른 페이지를 컴파일하느라 느리면
+  // 클릭 후 폼이 늦게 열리는데, 그때 다시 누르면 폼이 닫힌다. 그래서 한 번만 누르고
+  // 충분히 기다린 뒤, 그래도 안 열리면(hydration 전 클릭) 페이지를 새로 불러 다시 누른다
   const staffBtn = page.getByText("Staff 로그인");
-  await staffBtn.waitFor({ state: "visible", timeout: 15000 });
-
-  // 폼이 열릴 때까지 대기. hydration 전에 누른 클릭은 무시되므로 열릴 때까지 다시 누른다
   const usernameInput = page.locator("#staff-username");
-  for (let attempt = 0; attempt < 5 && !(await usernameInput.isVisible()); attempt++) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt === 0) await page.goto("/login", { waitUntil: "networkidle" });
+    else await page.reload({ waitUntil: "networkidle" });
+    await staffBtn.waitFor({ state: "visible", timeout: 15000 });
     await staffBtn.click();
-    await usernameInput.waitFor({ state: "visible", timeout: 3000 }).catch(() => {});
+    const opened = await usernameInput
+      .waitFor({ state: "visible", timeout: 10000 })
+      .then(() => true)
+      .catch(() => false);
+    if (opened) break;
   }
   await usernameInput.waitFor({ state: "visible", timeout: 5000 });
 
@@ -51,7 +55,7 @@ export async function loginAsStaff(page: Page, credentials: StaffCredentials) {
  * 환경변수에서 스태프 계정 정보 읽기
  */
 export function getStaffCredentials(
-  role: "admin" | "mentor" | "assistant"
+  role: "admin" | "assistant"
 ): StaffCredentials | null {
   const prefix = `TEST_${role.toUpperCase()}`;
   const username = process.env[`${prefix}_USERNAME`];

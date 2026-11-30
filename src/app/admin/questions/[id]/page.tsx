@@ -439,7 +439,7 @@ function AnswerCard({
     switch (role) {
       case "admin":
         return { text: "관리자", className: "bg-navy text-white" };
-      case "mentor":
+      case "mentor": // 폐지된 역할. 과거 답변 작성자 표시용
         return { text: "멘토", className: "bg-teal text-white" };
       case "assistant":
         return { text: "조교", className: "bg-stone text-ink" };

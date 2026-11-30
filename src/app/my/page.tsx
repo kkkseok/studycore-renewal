@@ -394,7 +394,7 @@ function ContactInfoSection() {
         <InfoRow icon={<User size={18} />} label="이름" value={profile?.name || "-"} />
         {isStaff && (
           <InfoRow icon={<Shield size={18} />} label="역할" value={
-            profile?.role === "admin" ? "관리자" : profile?.role === "mentor" ? "멘토" : "조교"
+            profile?.role === "admin" ? "관리자" : "조교"
           } />
         )}
 

@@ -11,8 +11,8 @@ import { hasAdminAccess, isStaffRole } from "@/lib/constants";
  * 권한 매트릭스
  * - question: 인증된 사용자(학생/스태프). 본인 작성 질문만 알림 발송 가능.
  * - answer:  스태프(조교 포함). 수신자·본문은 서버가 질문에서 다시 계산한다.
- * - notice:  admin/mentor만.
- * - custom:  admin/mentor만. recipients/message는 서버에서 한도(개수·길이) 검증.
+ * - notice:  admin만.
+ * - custom:  admin만. recipients/message는 서버에서 한도(개수·길이) 검증.
  */
 
 const VALID_TYPES = new Set(["question", "answer", "notice", "custom"]);

@@ -18,7 +18,7 @@ const useCountStore = create<{
 let pollingStarted = false;
 
 /**
- * 미답변 질문 수를 반환하는 훅 (admin/mentor 전용)
+ * 미답변 질문 수를 반환하는 훅 (admin 전용)
  * 전역 store + 단일 폴링으로 중복 API 호출 방지
  */
 export function useUnansweredCount() {

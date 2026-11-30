@@ -19,6 +19,7 @@ import {
 } from "./model";
 import * as questionRepo from "./repository";
 import { logQuestionAnswer } from "@/lib/audit";
+import { hasAdminAccess, isStaffRole } from "@/lib/constants";
 
 /**
  * 미답변 질문 수 조회 (알림 뱃지용)
@@ -347,7 +348,7 @@ export async function updateQuestion(
         .select("role")
         .eq("id", user.id)
         .single();
-      if (!profile || !["admin", "mentor", "assistant"].includes(profile.role)) {
+      if (!profile || !isStaffRole(profile.role)) {
         return { success: false, error: "본인의 질문만 수정할 수 있습니다." };
       }
     }
@@ -408,7 +409,7 @@ export async function deleteQuestion(
         .select("role")
         .eq("id", user.id)
         .single();
-      if (!profile || !["admin", "mentor"].includes(profile.role)) {
+      if (!profile || !hasAdminAccess(profile.role)) {
         return { success: false, error: "본인의 질문만 삭제할 수 있습니다." };
       }
     }

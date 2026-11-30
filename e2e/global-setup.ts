@@ -28,7 +28,7 @@ async function waitForServer(url: string, timeout = 30000) {
 async function unlockAllAccounts() {
   try {
     const supabase = createTestAdminClient();
-    const usernames = ["admin", "mentor", "staff"];
+    const usernames = ["admin", "staff"];
     for (const username of usernames) {
       await supabase.rpc("unlock_account", { p_username: username });
     }
@@ -62,7 +62,7 @@ async function globalSetup(config: FullConfig) {
   // 3. 하나의 브라우저에서 순차적으로 로그인
   const browser = await chromium.launch();
 
-  const roles = ["admin", "mentor", "assistant"] as const;
+  const roles = ["admin", "assistant"] as const;
   for (const role of roles) {
     const creds = getStaffCredentials(role);
     if (!creds) {

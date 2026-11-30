@@ -131,29 +131,6 @@ export async function getUserContacts(
 }
 
 /**
- * 멘토 연락처 조회
- */
-export async function getMentorContacts(
-  supabase: SupabaseClient
-): Promise<NotificationTarget[]> {
-  const { data, error } = await supabase
-    .from("profiles")
-    .select("id, name, phone")
-    .in("role", ["mentor", "admin"])
-    .not("phone", "is", null);
-
-  if (error) {
-    throw new Error(`멘토 연락처 조회 실패: ${error.message}`);
-  }
-
-  return (data || []).map((profile) => ({
-    userId: profile.id,
-    name: profile.name,
-    phone: profile.phone,
-  }));
-}
-
-/**
  * 관리자 연락처 조회
  */
 export async function getAdminContacts(

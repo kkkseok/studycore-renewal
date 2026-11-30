@@ -66,13 +66,13 @@ export default defineConfig({
       },
     },
 
-    // 재원생 테스트 — mentor storageState 사용
+    // 재원생 페이지 테스트 — 재원생 세션이 없어 assistant storageState로 공지·질문방·마이페이지를 본다
     {
       name: "member",
       testDir: "./e2e/tests/member",
       use: {
         ...devices["Desktop Chrome"],
-        storageState: `${AUTH_DIR}/mentor.json`,
+        storageState: `${AUTH_DIR}/assistant.json`,
       },
     },
   ],

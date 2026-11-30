@@ -23,7 +23,6 @@ const ROLE_OPTIONS: { value: FilterRole; label: string }[] = [
   { value: "all", label: "모든 역할" },
   { value: "student", label: "재원생" },
   { value: "assistant", label: "조교" },
-  { value: "mentor", label: "멘토" },
   { value: "admin", label: "관리자" },
 ];
 
@@ -35,7 +34,8 @@ const STATUS_OPTIONS: { value: FilterStatus; label: string }[] = [
 ];
 
 function isFilterRole(v: string | null): v is FilterRole {
-  return v === "all" || v === "student" || v === "assistant" || v === "mentor" || v === "admin";
+  // mentor(폐지된 역할)는 필터에 없다. "모든 역할"에서 비활성 계정으로 보인다
+  return v === "all" || v === "student" || v === "assistant" || v === "admin";
 }
 
 function isFilterStatus(v: string | null): v is FilterStatus {

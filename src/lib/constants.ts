@@ -23,6 +23,7 @@ export const CONTACT = {
 } as const;
 
 // 계정 역할
+// MENTOR는 2026-11 폐지된 역할. 과거 답변 작성자 표시용으로 데이터에만 남아 있고 어떤 권한도 주지 않는다
 export const ROLES = {
   STUDENT: "student",
   ASSISTANT: "assistant",
@@ -33,13 +34,9 @@ export const ROLES = {
 export type Role = (typeof ROLES)[keyof typeof ROLES];
 
 // 역할 그룹
-export const STAFF_ROLES = [
-  ROLES.ADMIN,
-  ROLES.MENTOR,
-  ROLES.ASSISTANT,
-] as const;
+export const STAFF_ROLES = [ROLES.ADMIN, ROLES.ASSISTANT] as const;
 
-export const ADMIN_ACCESS_ROLES = [ROLES.ADMIN, ROLES.MENTOR] as const;
+export const ADMIN_ACCESS_ROLES = [ROLES.ADMIN] as const;
 
 // 역할 체크 헬퍼 함수
 export function isStaffRole(role: string | null | undefined): boolean {
@@ -54,10 +51,6 @@ export function hasAdminAccess(role: string | null | undefined): boolean {
 
 export function isAdmin(role: string | null | undefined): boolean {
   return role === ROLES.ADMIN;
-}
-
-export function isMentor(role: string | null | undefined): boolean {
-  return role === ROLES.MENTOR;
 }
 
 export function isAssistant(role: string | null | undefined): boolean {

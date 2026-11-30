@@ -124,13 +124,17 @@ export async function middleware(request: NextRequest) {
       }
     }
 
-    // 비활성화된 스태프는 보호 라우트·어드민 전체 차단 (재원생의 inactive 처리는 아래에서)
+    // 비활성화된 스태프, 그리고 스태프도 재원생도 아닌 역할(폐지된 mentor 등)은
+    // 보호 라우트·어드민 전체 차단 (재원생의 inactive 처리는 아래에서)
+    const isRetiredRole = !isStaffRole(profile.role) && !isStudent(profile.role);
     if (
-      isStaffRole(profile.role) &&
-      profile.status === USER_STATUS.INACTIVE
+      (isStaffRole(profile.role) || isRetiredRole) &&
+      (profile.status === USER_STATUS.INACTIVE || isRetiredRole)
     ) {
       const url = request.nextUrl.clone();
-      url.pathname = "/account-inactive";
+      // 안내 페이지는 실제 status가 inactive일 때만 보이므로, 활성 상태로 남은 폐지 역할은 홈으로
+      url.pathname =
+        profile.status === USER_STATUS.INACTIVE ? "/account-inactive" : ROUTES.HOME;
       url.search = "";
       return NextResponse.redirect(url);
     }
@@ -151,7 +155,7 @@ export async function middleware(request: NextRequest) {
       }
     }
 
-    // 어드민 라우트 접근 시 admin 또는 mentor 역할 확인
+    // 어드민 라우트 접근 시 admin 역할 확인
     if (isAdminRoute && !isAssistantRoute) {
       if (!hasAdminAccess(profile.role)) {
         const url = request.nextUrl.clone();
@@ -160,7 +164,7 @@ export async function middleware(request: NextRequest) {
       }
     }
 
-    // 조교 온보딩 라우트 접근 시 assistant, mentor 또는 admin 역할 확인
+    // 조교 허용 라우트(ASSISTANT_ROUTES) 접근 시 스태프(admin·assistant) 확인
     if (isAssistantRoute) {
       if (!isStaffRole(profile.role)) {
         const url = request.nextUrl.clone();

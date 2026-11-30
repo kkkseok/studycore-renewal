@@ -17,6 +17,7 @@ const roleConfig: Record<UserRoleType, { label: string; className: string }> = {
     label: "조교",
     className: "bg-navy/10 text-navy border-navy/20",
   },
+  // 폐지된 역할. 비활성 계정·과거 기록 표시용
   mentor: {
     label: "멘토",
     className: "bg-teal text-white border-teal",

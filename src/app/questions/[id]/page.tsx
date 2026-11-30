@@ -77,7 +77,7 @@ export default function QuestionDetailPage() {
   const isOwner = user?.id === question?.author_id;
   const canDelete = isOwner && question?.status === "pending";
   const isAnswered = question?.status === "answered";
-  const canAnswer = isStaff && !isOwner; // 모든 스태프(admin/mentor/assistant)가 답변 가능 (본인 질문 제외)
+  const canAnswer = isStaff && !isOwner; // 모든 스태프(admin/assistant)가 답변 가능 (본인 질문 제외)
 
   // 비활성 사용자 안내 (스태프 제외)
   if (!isStaff && !isActive && isAuthenticated) {

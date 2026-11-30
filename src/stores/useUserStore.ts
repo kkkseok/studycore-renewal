@@ -13,7 +13,7 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import type { Profile, UserRoleType, UserStatusType } from "@/domains/user/model";
-import { isStaffRole, hasAdminAccess, isAdmin, isMentor, USER_STATUS } from "@/lib/constants";
+import { isStaffRole, hasAdminAccess, isAdmin, USER_STATUS } from "@/lib/constants";
 
 // 프로필에서 역할 관련 상태 계산
 function computeRoleState(profile: Profile | null) {
@@ -22,7 +22,6 @@ function computeRoleState(profile: Profile | null) {
     status: profile?.status ?? null,
     isStaff: isStaffRole(profile?.role),
     isAdmin: isAdmin(profile?.role),
-    isMentor: isMentor(profile?.role),
     canAccessAdmin: hasAdminAccess(profile?.role),
     isActive: profile?.status === USER_STATUS.ACTIVE,
   };
@@ -43,7 +42,6 @@ interface UserState {
   status: UserStatusType | null;
   isStaff: boolean;
   isAdmin: boolean;
-  isMentor: boolean;
   canAccessAdmin: boolean;
   isActive: boolean;
 
@@ -68,7 +66,6 @@ export const useUserStore = create<UserState>()(
       status: null,
       isStaff: false,
       isAdmin: false,
-      isMentor: false,
       canAccessAdmin: false,
       isActive: false,
 
@@ -106,7 +103,6 @@ export const useUserStore = create<UserState>()(
           status: null,
           isStaff: false,
           isAdmin: false,
-          isMentor: false,
           canAccessAdmin: false,
           isActive: false,
         }),
@@ -140,7 +136,6 @@ export const useUserStore = create<UserState>()(
         status: state.status,
         isStaff: state.isStaff,
         isAdmin: state.isAdmin,
-        isMentor: state.isMentor,
         canAccessAdmin: state.canAccessAdmin,
         isActive: state.isActive,
       }),
