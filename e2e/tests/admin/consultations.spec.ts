@@ -45,4 +45,20 @@ test.describe("어드민 상담 @p0", () => {
     await dialog.getByRole("button", { name: "취소" }).click();
     await expect(dialog).toHaveCount(0);
   });
+
+  test("검색은 전체에서 찾고, 지우면 보던 탭으로 돌아간다", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/admin/consultations", { waitUntil: "networkidle" });
+    const todo = page.getByRole("tab", { name: /할 일/ });
+    const all = page.getByRole("tab", { name: /전체/ });
+    await expect(todo).toHaveAttribute("aria-selected", "true");
+
+    const search = page.getByPlaceholder("이름 또는 연락처");
+    await search.fill("없는이름zzz");
+    await expect(all).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByText("검색 결과가 없습니다.")).toBeVisible({ timeout: 10000 });
+
+    await search.fill("");
+    await expect(todo).toHaveAttribute("aria-selected", "true");
+  });
 });

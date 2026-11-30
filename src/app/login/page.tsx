@@ -20,6 +20,10 @@ function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectTo = sanitizeRedirectPath(searchParams.get("redirect"), ROUTES.HOME);
+  const hasExplicitRedirect = !!searchParams.get("redirect");
+  // 조교의 주 업무 화면은 상담 "할 일". 돌아갈 주소가 따로 없으면 그리로 보낸다
+  const destinationFor = (role: string | null | undefined) =>
+    !hasExplicitRedirect && role === "assistant" ? ROUTES.ADMIN_CONSULTATIONS : redirectTo;
   const { success, error: showError } = useToast();
   const login = useUserStore((state) => state.login);
   const isAuthLoading = useUserStore((state) => state.isLoading);
@@ -29,9 +33,11 @@ function LoginContent() {
   useEffect(() => {
     if (isAuthLoading) return;
     if (isAuthenticated && profile) {
-      router.replace(redirectTo);
+      router.replace(destinationFor(profile.role));
     }
-  }, [isAuthLoading, isAuthenticated, profile, router, redirectTo]);
+    // destinationFor는 redirectTo·hasExplicitRedirect에서만 나온다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthLoading, isAuthenticated, profile, router, redirectTo, hasExplicitRedirect]);
 
   const {
     register,
@@ -83,7 +89,7 @@ function LoginContent() {
           window.location.href = "/my?force_password_change=1";
         } else {
           success("로그인되었습니다.");
-          window.location.href = redirectTo;
+          window.location.href = destinationFor(result.profile.role);
         }
         return;
       } else {

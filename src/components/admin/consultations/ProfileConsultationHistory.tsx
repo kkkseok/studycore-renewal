@@ -87,7 +87,7 @@ export function ProfileConsultationHistory({ profileId }: { profileId: string })
                 {logs.map((log) => (
                   <li key={log.id} className="border-l-2 border-rule pl-3">
                     <p className="text-caption text-muted">
-                      {formatLogTime(log.created_at)} · {LOG_METHOD_LABELS[log.method]}
+                      {formatLogTime(log.contacted_at)} · {LOG_METHOD_LABELS[log.method]}
                       {log.author?.name ? ` · ${log.author.name}` : ""}
                     </p>
                     <p className="whitespace-pre-wrap text-body text-ink leading-prose">

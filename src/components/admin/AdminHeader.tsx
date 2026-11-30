@@ -68,11 +68,11 @@ export function AdminHeader({ title, breadcrumb }: AdminHeaderProps = {}) {
   return (
     <header className="sticky top-0 z-30 border-b border-rule bg-white">
       <div className="flex h-16 items-center justify-between px-6 pl-14 lg:pl-6">
-        {/* 브레드크럼 */}
-        <div className="flex items-center gap-2 text-body">
+        {/* 브레드크럼 (휴대폰에서는 제목과 겹쳐 줄바꿈되므로 숨긴다) */}
+        <div className="hidden sm:flex items-center gap-2 text-body">
           <Link
             href="/admin"
-            className="flex items-center text-muted hover:text-ink transition-colors duration-200"
+            className="flex items-center text-muted hover:text-ink transition-colors duration-200 cursor-pointer"
           >
             <Home className="h-4 w-4" />
           </Link>
@@ -84,7 +84,7 @@ export function AdminHeader({ title, breadcrumb }: AdminHeaderProps = {}) {
               ) : (
                 <Link
                   href={crumb.href}
-                  className="text-muted hover:text-ink transition-colors duration-200"
+                  className="text-muted hover:text-ink transition-colors duration-200 cursor-pointer"
                 >
                   {crumb.label}
                 </Link>
@@ -94,13 +94,13 @@ export function AdminHeader({ title, breadcrumb }: AdminHeaderProps = {}) {
         </div>
 
         {/* 페이지 타이틀 + 홈페이지 링크 */}
-        <div className="flex items-center gap-4">
-          <h1 className="font-serif text-fluid-h2 font-bold text-navy">
+        <div className="flex flex-1 sm:flex-none items-center justify-between sm:justify-start gap-4">
+          <h1 className="font-serif text-fluid-h2 font-bold text-navy whitespace-nowrap">
             {currentTitle}
           </h1>
           <Link
             href="/"
-            className="flex items-center gap-1.5 text-body text-muted hover:text-teal transition-colors duration-200 cursor-pointer"
+            className="flex items-center gap-1.5 text-body text-muted whitespace-nowrap hover:text-teal transition-colors duration-200 cursor-pointer"
           >
             <Globe className="h-4 w-4" />
             홈페이지

@@ -45,9 +45,14 @@
 - 팝업 등록 / 알림톡 발송: ChevronDown 접기/펼치기 섹션 (활성 시 배지 표시)
 
 ### 상담 (/admin/consultations)
-- 탭: 할 일(신규 + 다음 조치일이 오늘 이전) · 진행 중 · 종료 · 전체. 행을 누르면 오른쪽 상세 패널(`src/components/admin/consultations/`)
+- 탭: 할 일(종료 전이면서 다음 조치일이 오늘 이전이거나 없는 건 — 조치일을 넣거나 종료해야 빠진다) · 진행 중 · 종료 · 전체. 행을 누르면 오른쪽 상세 패널(`src/components/admin/consultations/`). 경과일은 마지막 실제 연락(`last_contact_at`, 없으면 문의일) 기준, 7일 이상 강조
 - 상세 패널: 기본정보·분류는 바꾸는 즉시 저장, "기록 + 다음 조치일"은 한 번에 저장(RPC), 종료는 결과 하나(등록/미등록+사유/연락 두절)
-- 조교(`canAccessAdmin=false`)는 조회·문의 추가·기록만. consultations UPDATE는 RLS가 막으므로 조교가 쓰는 변경은 RPC로만 만든다
+- 조교(`canAccessAdmin=false`)는 조회·문의 추가·기록·조치일 변경만. consultations UPDATE는 RLS가 막으므로 조교가 쓰는 변경은 RPC(`add_consultation_log`, `set_consultation_next_action`)로만 만든다
+- 상세 패널 순서: 이전 이력·재원 여부 → 문의 내용 → 상담 기록(주 작업) → 기본정보·분류 → 종료. 기본정보는 바꾸면 바로 저장(텍스트는 blur). 주 연락처 정정은 `consultationDetailsSchema.phone`(원장만, 감사 로그에는 바뀐 칸 이름만 남기고 번호는 남기지 않는다)
+- 패널은 `key={selected.id}`로 문의마다 새로 만든다. 저장 콜백(`onChanged`·`onDeleted`)은 페이지에서 선택 id가 같을 때만 반영한다 — 응답이 늦게 와도 그 사이 연 다른 문의를 덮어쓰지 않게 하기 위함
+- 검색어가 있으면 "전체" 탭으로 옮겨 찾고, 지우면 보던 탭으로 돌아간다
+- 휴대폰 폭에서는 목록의 프로그램·마지막 기록 칸을 숨긴다(`hidden sm:table-cell`). 표를 감싼 grid에는 `grid-cols-1`이 있어야 표가 화면 밖으로 늘어나지 않는다
+- 쓰기 흐름 검증은 `e2e/tests/admin/consultation-flow.spec.ts`(`E2E_WRITE=1`). 로컬 `.env.local`이 운영 DB를 가리키는 동안에는 운영이 아닌 DB에 연결한 서버(환경변수를 덮어써 띄운 dev 서버)에서만 돌린다
 
 ## 데이터 조회 패턴
 - 목록 페이지: `createBrowserClient()`로 클라이언트 사이드 조회

@@ -10,10 +10,16 @@ import {
   findIntakeCandidates,
 } from "@/domains/consultation/service";
 import {
+  GRADE_SUGGESTIONS,
+  INFLOW_LABELS,
   INTAKE_CHANNEL_LABELS,
+  PHONE_OWNER_LABELS,
   PROGRAM_LABELS,
+  inflowValues,
   manualIntakeSchema,
+  phoneOwnerValues,
   programValues,
+  suggestSeasonYear,
   todayKST,
   type Consultation,
   type ConsultationSummary,
@@ -26,6 +32,23 @@ import { formatPhoneInput } from "@/hooks/usePhoneFormat";
 import { displayName, programLabel, stateLabel } from "./labels";
 
 const MANUAL_CHANNELS = ["phone", "kakao", "visit", "dm"] as const;
+
+function emptyValues(): ManualIntakeInput {
+  return {
+    intakeChannel: "phone",
+    phone: "",
+    phoneOwner: "",
+    altPhone: "",
+    name: "",
+    school: "",
+    summary: "",
+    inquiredAt: todayKST(),
+    grade: "",
+    program: "",
+    seasonYear: "",
+    inflow: "",
+  };
+}
 
 interface Props {
   isOpen: boolean;
@@ -52,42 +75,38 @@ export function ConsultationIntakeModal({ isOpen, canManage, onClose, onCreated 
     formState: { errors },
   } = useForm<ManualIntakeInput>({
     resolver: zodResolver(manualIntakeSchema),
-    defaultValues: {
-      intakeChannel: "phone",
-      phone: "",
-      name: "",
-      summary: "",
-      inquiredAt: todayKST(),
-      grade: "",
-      program: "",
-    },
+    defaultValues: emptyValues(),
   });
   const channel = watch("intakeChannel");
   const phone = watch("phone");
+  const altPhone = watch("altPhone");
+  const phoneOwner = watch("phoneOwner");
+  const program = watch("program");
+  const inquiredAt = watch("inquiredAt");
 
   // 열 때마다 초기화
   useEffect(() => {
     if (!isOpen) return;
-    reset({
-      intakeChannel: "phone",
-      phone: "",
-      name: "",
-      summary: "",
-      inquiredAt: todayKST(),
-      grade: "",
-      program: "",
-    });
+    reset(emptyValues());
     setCandidates([]);
     setProfiles([]);
     setLinkToId(null);
   }, [isOpen, reset]);
 
-  // 번호가 완성되면 같은 번호의 기존 문의·재원생을 찾는다
+  // 프로그램·문의일이 바뀌면 시즌 연도를 제안한다 (직접 고칠 수 있음)
+  useEffect(() => {
+    if (!isOpen) return;
+    const year = suggestSeasonYear(program, inquiredAt ?? "");
+    setValue("seasonYear", year ? String(year) : "");
+  }, [isOpen, program, inquiredAt, setValue]);
+
+  // 번호(주·보조)가 완성되면 같은 번호의 기존 문의·재원생을 찾는다
   const lookupSeq = useRef(0);
   useEffect(() => {
     const digits = (phone ?? "").replace(/\D/g, "");
+    const altDigits = (altPhone ?? "").replace(/\D/g, "");
     const seq = ++lookupSeq.current;
-    if (!isOpen || digits.length < 10) {
+    if (!isOpen || (digits.length < 10 && altDigits.length < 10)) {
       setCandidates([]);
       setProfiles([]);
       setLinkToId(null);
@@ -95,11 +114,14 @@ export function ConsultationIntakeModal({ isOpen, canManage, onClose, onCreated 
     }
     const timer = setTimeout(async () => {
       try {
-        const found = await findIntakeCandidates(supabase, digits);
+        const found = await findIntakeCandidates(supabase, digits, altDigits);
         if (seq !== lookupSeq.current) return;
         setCandidates(found.consultations);
         setProfiles(found.profiles);
-        setLinkToId(null);
+        // 번호를 더 입력해 다시 조회돼도, 고른 문의가 여전히 후보에 있으면 선택을 유지한다
+        setLinkToId((prev) =>
+          prev && found.consultations.some((item) => item.id === prev) ? prev : null
+        );
       } catch {
         if (seq === lookupSeq.current) {
           toast({ variant: "error", description: "기존 문의를 확인하지 못했습니다." });
@@ -107,7 +129,7 @@ export function ConsultationIntakeModal({ isOpen, canManage, onClose, onCreated 
       }
     }, 300);
     return () => clearTimeout(timer);
-  }, [phone, isOpen, supabase, toast]);
+  }, [phone, altPhone, isOpen, supabase, toast]);
 
   const onSubmit = async (values: ManualIntakeInput) => {
     setIsSaving(true);
@@ -132,8 +154,12 @@ export function ConsultationIntakeModal({ isOpen, canManage, onClose, onCreated 
   const labelClass = "text-caption text-muted";
 
   return (
-    <BaseModal isOpen={isOpen} onClose={onClose} maxWidth="lg" ariaLabel="문의 추가">
-      <form onSubmit={handleSubmit(onSubmit)} className="card-md space-y-4" noValidate>
+    <BaseModal isOpen={isOpen} onClose={onClose} maxWidth="xl" ariaLabel="문의 추가">
+      <form
+        onSubmit={handleSubmit(onSubmit)}
+        className="card-md space-y-4 max-h-[85vh] overflow-y-auto"
+        noValidate
+      >
         <div>
           <h2 className="text-subhead font-medium text-ink">문의 추가</h2>
           <p className="text-caption text-muted">
@@ -151,12 +177,11 @@ export function ConsultationIntakeModal({ isOpen, canManage, onClose, onCreated 
                 role="radio"
                 aria-checked={channel === ch}
                 onClick={() => setValue("intakeChannel", ch)}
-                className={cn(
-                  "border px-3 py-1.5 text-body cursor-pointer transition-colors duration-200",
+                className={`border px-3 py-1.5 text-body cursor-pointer transition-colors duration-200 ${
                   channel === ch
                     ? "border-navy bg-navy text-white"
                     : "border-rule text-ink hover:border-navy"
-                )}
+                }`}
               >
                 {INTAKE_CHANNEL_LABELS[ch]}
               </button>
@@ -183,7 +208,40 @@ export function ConsultationIntakeModal({ isOpen, canManage, onClose, onCreated 
             <FormError message={errors.phone?.message} />
           </label>
           <label className="block">
-            <span className={labelClass}>이름 (모르면 비워 두기)</span>
+            <span className={labelClass}>누구 번호인가요</span>
+            <select {...register("phoneOwner")} className="input-admin cursor-pointer">
+              <option value="">미확인</option>
+              {phoneOwnerValues.map((o) => (
+                <option key={o} value={o}>
+                  {PHONE_OWNER_LABELS[o]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className={labelClass}>
+              {phoneOwner === "parent"
+                ? "학생 연락처 (선택)"
+                : phoneOwner === "student"
+                  ? "학부모 연락처 (선택)"
+                  : "보조 연락처 (선택)"}
+            </span>
+            <input
+              className={cn("input-admin", errors.altPhone && "border-red-500")}
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="010-0000-0000"
+              value={altPhone ?? ""}
+              onChange={(e) =>
+                setValue("altPhone", formatPhoneInput(e.target.value), {
+                  shouldValidate: !!errors.altPhone,
+                })
+              }
+            />
+            <FormError message={errors.altPhone?.message} />
+          </label>
+          <label className="block">
+            <span className={labelClass}>학생 이름 (모르면 비워 두기)</span>
             <input
               {...register("name")}
               className="input-admin"
@@ -193,13 +251,29 @@ export function ConsultationIntakeModal({ isOpen, canManage, onClose, onCreated 
             <FormError message={errors.name?.message} />
           </label>
           <label className="block">
+            <span className={labelClass}>학교</span>
+            <input
+              {...register("school")}
+              className="input-admin"
+              autoComplete="off"
+              maxLength={100}
+            />
+            <FormError message={errors.school?.message} />
+          </label>
+          <label className="block">
             <span className={labelClass}>학년</span>
             <input
               {...register("grade")}
               className="input-admin"
               placeholder="예: 고1"
+              list="intake-grade-options"
               maxLength={20}
             />
+            <datalist id="intake-grade-options">
+              {GRADE_SUGGESTIONS.map((g) => (
+                <option key={g} value={g} />
+              ))}
+            </datalist>
             <FormError message={errors.grade?.message} />
           </label>
           <label className="block">
@@ -209,6 +283,29 @@ export function ConsultationIntakeModal({ isOpen, canManage, onClose, onCreated 
               {programValues.map((p) => (
                 <option key={p} value={p}>
                   {PROGRAM_LABELS[p]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className={labelClass}>시즌 연도</span>
+            <input
+              {...register("seasonYear")}
+              className={cn("input-admin", errors.seasonYear && "border-red-500")}
+              inputMode="numeric"
+              maxLength={4}
+              placeholder="자동 입력"
+              disabled={!program || program === "none"}
+            />
+            <FormError message={errors.seasonYear?.message} />
+          </label>
+          <label className="block">
+            <span className={labelClass}>어떻게 알고 오셨나요 (유입)</span>
+            <select {...register("inflow")} className="input-admin cursor-pointer">
+              <option value="">아직 못 물어봄</option>
+              {inflowValues.map((v) => (
+                <option key={v} value={v}>
+                  {INFLOW_LABELS[v]}
                 </option>
               ))}
             </select>
@@ -240,10 +337,9 @@ export function ConsultationIntakeModal({ isOpen, canManage, onClose, onCreated 
             {candidates.map((c) => (
               <label
                 key={c.id}
-                className={cn(
-                  "flex items-start gap-2 text-caption text-ink",
-                  canManage && "cursor-pointer"
-                )}
+                className={`flex items-start gap-2 text-caption text-ink${
+                  canManage ? " cursor-pointer" : ""
+                }`}
               >
                 {canManage && (
                   <input

@@ -14,10 +14,14 @@ export async function loginAsStaff(page: Page, credentials: StaffCredentials) {
   // Staff 로그인 버튼이 렌더링될 때까지 대기 (hydration 완료)
   const staffBtn = page.getByText("Staff 로그인");
   await staffBtn.waitFor({ state: "visible", timeout: 15000 });
-  await staffBtn.click();
 
-  // 폼이 열릴 때까지 대기
-  await page.waitForSelector("#staff-username", { state: "visible", timeout: 5000 });
+  // 폼이 열릴 때까지 대기. hydration 전에 누른 클릭은 무시되므로 열릴 때까지 다시 누른다
+  const usernameInput = page.locator("#staff-username");
+  for (let attempt = 0; attempt < 5 && !(await usernameInput.isVisible()); attempt++) {
+    await staffBtn.click();
+    await usernameInput.waitFor({ state: "visible", timeout: 3000 }).catch(() => {});
+  }
+  await usernameInput.waitFor({ state: "visible", timeout: 5000 });
 
   // 폼 입력
   await page.fill("#staff-username", credentials.username);
@@ -39,7 +43,8 @@ export async function loginAsStaff(page: Page, credentials: StaffCredentials) {
   }
 
   // 로그인 성공 대기 (window.location.href 사용하므로 full navigation)
-  await page.waitForURL(/\/(admin)?$/, { timeout: 20000 });
+  // 조교는 상담 화면(/admin/consultations)으로 이동한다
+  await page.waitForURL(/\/(admin(\/consultations)?)?$/, { timeout: 20000 });
 }
 
 /**

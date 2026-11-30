@@ -19,13 +19,13 @@ import type {
 } from "./model";
 
 const SUMMARY_COLUMNS =
-  "id, name, phone, grade, inquired_at, status, outcome, program, season_year, student_key, profile_id";
+  "id, name, phone, alt_phone, grade, inquired_at, status, outcome, program, season_year, student_key, profile_id";
 
 /** 목록 조회용: 상담 + 마지막 기록 1건 */
-const LIST_SELECT = "*, last_log:consultation_logs(content, created_at, method)";
+const LIST_SELECT = "*, last_log:consultation_logs(content, contacted_at, method)";
 
 type ListRow = Consultation & {
-  last_log: Array<Pick<ConsultationLog, "content" | "created_at" | "method">> | null;
+  last_log: Array<Pick<ConsultationLog, "content" | "contacted_at" | "method">> | null;
 };
 
 /**
@@ -70,7 +70,8 @@ export async function insertManualConsultation(
 
 /**
  * 탭 조건을 쿼리에 적용
- * - todo: 신규이거나, 종료 전이면서 다음 조치일이 오늘 이전
+ * - todo: 종료 전이면서 다음 조치일이 오늘 이전이거나 조치일이 없는 건 (신규 포함).
+ *         조치일을 넣거나 종료해야 빠진다
  * - active: 종료 전 전체
  * - closed: 종료
  */
@@ -81,9 +82,11 @@ function applyTab<Q extends { or: any; eq: any; neq: any }>(
   today: string
 ): Q {
   if (tab === "todo") {
-    return query.or(
-      `status.eq.new,and(status.neq.done,next_action_at.lte.${today})`
-    );
+    // 종료 전이면서 다음 조치일이 오늘 이전이거나 없는 건.
+    // 신규 건도 조치일을 미래로 잡으면(예: "다음 주에 전화 달라고 함") 그날까지 빠진다
+    return query
+      .neq("status", "done")
+      .or(`next_action_at.lte.${today},next_action_at.is.null`);
   }
   if (tab === "active") return query.neq("status", "done");
   if (tab === "closed") return query.eq("status", "done");
@@ -107,7 +110,7 @@ export async function getConsultations(
   let query = supabase
     .from("consultations")
     .select(LIST_SELECT, { count: "exact" })
-    .order("created_at", {
+    .order("contacted_at", {
       referencedTable: "consultation_logs",
       ascending: false,
     })
@@ -117,7 +120,7 @@ export async function getConsultations(
 
   if (options.search) {
     query = query.or(
-      `name.ilike.%${options.search}%,phone.ilike.%${options.search}%`
+      `name.ilike.%${options.search}%,phone.ilike.%${options.search}%,alt_phone.ilike.%${options.search}%`
     );
   }
 
@@ -222,27 +225,39 @@ export async function updateConsultation(
 export async function setStudentKey(
   supabase: SupabaseClient,
   ids: string[],
-  studentKey: string
+  studentKey: string | null
 ): Promise<void> {
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("consultations")
     .update({ student_key: studentKey })
-    .in("id", ids);
+    .in("id", ids)
+    .select("id");
 
   if (error) {
     throw new Error(`같은 학생 연결 실패: ${error.message}`);
   }
+  // RLS가 막으면 오류 없이 0행이 된다 → 성공으로 보고하지 않는다
+  if ((data ?? []).length < ids.length) {
+    throw new Error("같은 학생 연결 실패: 권한이 없거나 문의를 찾을 수 없습니다");
+  }
 }
 
 /**
- * 상담 상태 업데이트
+ * 묶음 키를 통째로 다른 키로 옮긴다 (서로 다른 묶음의 문의를 연결할 때)
  */
-export async function updateConsultationStatus(
+export async function replaceStudentKey(
   supabase: SupabaseClient,
-  id: string,
-  status: string
-): Promise<Consultation> {
-  return updateConsultation(supabase, id, { status });
+  fromKey: string,
+  toKey: string
+): Promise<void> {
+  const { error } = await supabase
+    .from("consultations")
+    .update({ student_key: toKey })
+    .eq("student_key", fromKey);
+
+  if (error) {
+    throw new Error(`같은 학생 연결 실패: ${error.message}`);
+  }
 }
 
 /**
@@ -266,9 +281,10 @@ export async function getConsultationLogs(
   const { data, error } = await supabase
     .from("consultation_logs")
     .select(
-      "id, consultation_id, author_id, method, content, created_at, author:profiles(name)"
+      "id, consultation_id, author_id, method, content, contacted_at, created_at, author:profiles(name)"
     )
     .eq("consultation_id", consultationId)
+    .order("contacted_at", { ascending: true })
     .order("created_at", { ascending: true });
 
   if (error) {
@@ -289,6 +305,8 @@ export async function addConsultationLog(
     content: string;
     nextActionAt: string | null;
     nextActionNote: string | null;
+    /** 실제 상담 일시 (ISO). null이면 지금 */
+    contactedAt: string | null;
   }
 ): Promise<string> {
   const { data, error } = await supabase.rpc("add_consultation_log", {
@@ -297,6 +315,7 @@ export async function addConsultationLog(
     p_content: params.content,
     p_next_action_at: params.nextActionAt,
     p_next_action_note: params.nextActionNote,
+    p_contacted_at: params.contactedAt,
   });
 
   if (error) {
@@ -307,17 +326,39 @@ export async function addConsultationLog(
 }
 
 /**
- * 같은 연락처의 다른 문의 (같은 사람 후보·이전 이력)
+ * 다음 조치일·내용만 저장 (set_consultation_next_action RPC — 활성 스태프)
+ */
+export async function setConsultationNextAction(
+  supabase: SupabaseClient,
+  consultationId: string,
+  nextActionAt: string | null,
+  nextActionNote: string | null
+): Promise<void> {
+  const { error } = await supabase.rpc("set_consultation_next_action", {
+    p_consultation_id: consultationId,
+    p_next_action_at: nextActionAt,
+    p_next_action_note: nextActionNote,
+  });
+
+  if (error) {
+    throw new Error(`다음 조치 저장 실패: ${error.message}`);
+  }
+}
+
+/**
+ * 연락처(주·보조 어느 쪽이든)가 겹치는 다른 문의 (같은 사람 후보·이전 이력)
+ * phones는 숫자만 있는 번호 목록 (호출측에서 정리)
  */
 export async function findConsultationsByPhone(
   supabase: SupabaseClient,
-  phone: string,
+  phones: string[],
   excludeId?: string
 ): Promise<ConsultationSummary[]> {
+  const list = phones.join(",");
   let query = supabase
     .from("consultations")
     .select(SUMMARY_COLUMNS)
-    .eq("phone", phone)
+    .or(`phone.in.(${list}),alt_phone.in.(${list})`)
     .order("inquired_at", { ascending: false })
     .limit(20);
 
@@ -382,13 +423,14 @@ export async function findConsultationsByProfile(
  */
 export async function findStudentProfilesByPhone(
   supabase: SupabaseClient,
-  phone: string
+  phones: string[]
 ): Promise<MatchedProfile[]> {
+  const list = phones.join(",");
   const { data, error } = await supabase
     .from("profiles")
     .select("id, name, status")
     .eq("role", "student")
-    .or(`phone.eq.${phone},parent_phone.eq.${phone}`)
+    .or(`phone.in.(${list}),parent_phone.in.(${list})`)
     .limit(10);
 
   if (error) {
@@ -425,12 +467,17 @@ export async function deleteConsultation(
   supabase: SupabaseClient,
   id: string
 ): Promise<void> {
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("consultations")
     .delete()
-    .eq("id", id);
+    .eq("id", id)
+    .select("id");
 
   if (error) {
     throw new Error(`상담 삭제 실패: ${error.message}`);
+  }
+  // RLS가 막으면 오류 없이 0행이 된다 → 성공으로 보고하지 않는다
+  if ((data ?? []).length === 0) {
+    throw new Error("상담 삭제 실패: 권한이 없거나 이미 삭제된 문의입니다");
   }
 }

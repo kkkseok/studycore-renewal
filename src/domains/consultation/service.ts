@@ -14,6 +14,7 @@ import {
   consultationDetailsSchema,
   consultationFormSchema,
   consultationLogSchema,
+  consultationNextActionSchema,
   consultationOutcomeSchema,
   consultationTabValues,
   createConsultationSchema,
@@ -26,6 +27,7 @@ import {
   type ConsultationListItem,
   type ConsultationLog,
   type ConsultationLogInput,
+  type ConsultationNextActionInput,
   type ConsultationOutcomeInput,
   type ConsultationServiceResult,
   type ConsultationSummary,
@@ -224,12 +226,31 @@ async function audit(
   });
 }
 
+/** RPC가 던지는 오류 코드 → 화면 문구 */
+const RPC_ERROR_TEXT: Record<string, string> = {
+  FORBIDDEN: "권한이 없습니다. 다시 로그인해 주세요.",
+  NOT_FOUND: "문의를 찾을 수 없습니다. 삭제됐을 수 있습니다.",
+  EMPTY_CONTENT: "상담 내용을 입력해주세요.",
+  FUTURE_CONTACTED_AT: "상담 일시는 지금보다 뒤일 수 없습니다.",
+  CLOSED: "종료된 문의는 다음 조치를 바꿀 수 없습니다.",
+};
+
 function failure(error: unknown, fallback: string, context: string) {
   logger.exception(error, context);
+  const message = error instanceof Error ? error.message : fallback;
+  const code = Object.keys(RPC_ERROR_TEXT).find((key) => message.endsWith(key));
   return {
     success: false as const,
-    error: error instanceof Error ? error.message : fallback,
+    error: code ? RPC_ERROR_TEXT[code] : message,
   };
+}
+
+/** 숫자만 남긴, 완성된(10자리 이상) 번호 목록 (중복 제거) */
+function phoneList(...phones: Array<string | null | undefined>): string[] {
+  const digits = phones
+    .map((p) => (p ?? "").replace(/\D/g, ""))
+    .filter((p) => p.length >= 10);
+  return [...new Set(digits)];
 }
 
 /**
@@ -237,13 +258,14 @@ function failure(error: unknown, fallback: string, context: string) {
  */
 export async function findIntakeCandidates(
   supabase: SupabaseClient,
-  phone: string
+  phone: string,
+  altPhone?: string
 ): Promise<{ consultations: ConsultationSummary[]; profiles: MatchedProfile[] }> {
-  const digits = phone.replace(/\D/g, "");
-  if (digits.length < 10) return { consultations: [], profiles: [] };
+  const phones = phoneList(phone, altPhone);
+  if (phones.length === 0) return { consultations: [], profiles: [] };
   const [consultations, profiles] = await Promise.all([
-    consultationRepo.findConsultationsByPhone(supabase, digits),
-    consultationRepo.findStudentProfilesByPhone(supabase, digits),
+    consultationRepo.findConsultationsByPhone(supabase, phones),
+    consultationRepo.findStudentProfilesByPhone(supabase, phones),
   ]);
   return { consultations, profiles };
 }
@@ -251,7 +273,7 @@ export async function findIntakeCandidates(
 /**
  * 수동 접수 (카톡·전화·방문·DM 문의를 스태프가 등록)
  *
- * 문의 요약은 message와 첫 상담 기록에 함께 남긴다.
+ * 문의 요약은 message에 저장한다 (상세 화면의 "문의 내용"). 상담 기록은 실제 연락부터 쌓는다.
  * linkTo가 있으면 그 문의와 같은 학생으로 묶는다(원장만 — 조교는 RLS로 막혀 연결 없이 접수만 된다).
  */
 export async function createManualConsultation(
@@ -276,6 +298,9 @@ export async function createManualConsultation(
       {
         name: v.name?.trim() || null,
         phone: v.phone.replace(/\D/g, ""),
+        phone_owner: v.phoneOwner || null,
+        alt_phone: v.altPhone ? v.altPhone.replace(/\D/g, "") : null,
+        school: v.school?.trim() || null,
         grade: v.grade?.trim() || null,
         consult_type: "etc",
         message: v.summary.trim(),
@@ -286,6 +311,8 @@ export async function createManualConsultation(
           v.intakeChannel === "visit" ? null : v.intakeChannel,
         inquired_at: v.inquiredAt,
         program: v.program || null,
+        season_year: v.program && v.seasonYear ? Number(v.seasonYear) : null,
+        inflow: v.inflow || null,
         created_by: user.id,
       }
     );
@@ -298,12 +325,28 @@ export async function createManualConsultation(
     );
 
     let linkError: string | undefined;
+    let result = consultation;
     if (options?.linkTo) {
       const link = await linkSameStudent(supabase, consultation, options.linkTo);
-      if (!link.success) linkError = link.error;
+      if (!link.success) {
+        linkError = link.error;
+      } else {
+        result = { ...result, student_key: link.studentKey ?? null };
+        // 등록했던 학생의 재문의인데 유입을 따로 고르지 않았으면 "기존 재원·재등록"
+        // 접수 자체는 끝났으므로 이 보조 갱신이 실패해도 등록 실패로 돌려주지 않는다
+        if (options.linkTo.outcome === "enrolled" && !result.inflow) {
+          try {
+            result = await consultationRepo.updateConsultation(supabase, result.id, {
+              inflow: "returning",
+            });
+          } catch (error) {
+            logger.exception(error, "createManualConsultation.returningInflow");
+          }
+        }
+      }
     }
 
-    return { success: true, consultation, linkError };
+    return { success: true, consultation: result, linkError };
   } catch (error) {
     return failure(error, "문의 등록 중 오류가 발생했습니다", "createManualConsultation");
   }
@@ -320,15 +363,20 @@ export async function getConsultationContext(
   related: ConsultationSummary[];
   linkedProfile: MatchedProfile | null;
   profileCandidates: MatchedProfile[];
+  /** 수동 접수한 스태프 이름 (웹 신청은 null) */
+  createdByName: string | null;
 }> {
-  const [logs, byPhone, byKey, linkedProfile, profileCandidates] =
+  const phones = phoneList(consultation.phone, consultation.alt_phone);
+  const [logs, byPhone, byKey, linkedProfile, profileCandidates, creator] =
     await Promise.all([
       consultationRepo.getConsultationLogs(supabase, consultation.id),
-      consultationRepo.findConsultationsByPhone(
-        supabase,
-        consultation.phone,
-        consultation.id
-      ),
+      phones.length > 0
+        ? consultationRepo.findConsultationsByPhone(
+            supabase,
+            phones,
+            consultation.id
+          )
+        : Promise.resolve([] as ConsultationSummary[]),
       consultation.student_key
         ? consultationRepo.findConsultationsByStudentKey(
             supabase,
@@ -339,12 +387,12 @@ export async function getConsultationContext(
       consultation.profile_id
         ? consultationRepo.getProfileSummary(supabase, consultation.profile_id)
         : Promise.resolve(null),
-      consultation.profile_id
+      consultation.profile_id || phones.length === 0
         ? Promise.resolve([] as MatchedProfile[])
-        : consultationRepo.findStudentProfilesByPhone(
-            supabase,
-            consultation.phone
-          ),
+        : consultationRepo.findStudentProfilesByPhone(supabase, phones),
+      consultation.created_by
+        ? consultationRepo.getProfileSummary(supabase, consultation.created_by)
+        : Promise.resolve(null),
     ]);
 
   // 같은 학생으로 묶인 문의 + 같은 번호의 문의를 합치고 중복 제거
@@ -355,12 +403,19 @@ export async function getConsultationContext(
     return true;
   });
 
-  return { logs, related, linkedProfile, profileCandidates };
+  return {
+    logs,
+    related,
+    linkedProfile,
+    profileCandidates,
+    createdByName: creator?.name ?? null,
+  };
 }
 
 /**
  * 상담 기록 추가 + 다음 조치일 저장 (원장·조교)
- * 신규 건은 연락함으로 바뀐다 (DB 함수 add_consultation_log).
+ * 전화·카톡·방문·문자 기록은 신규 건을 연락함으로 바꾼다. 메모는 상태를 바꾸지 않는다
+ * (DB 함수 add_consultation_log). 상담 일시는 화면의 KST 값을 그대로 해석한다.
  */
 export async function addConsultationLog(
   supabase: SupabaseClient,
@@ -380,6 +435,7 @@ export async function addConsultationLog(
       content: v.content.trim(),
       nextActionAt: v.nextActionAt || null,
       nextActionNote: v.nextActionAt ? v.nextActionNote?.trim() || null : null,
+      contactedAt: v.contactedAt ? `${v.contactedAt}:00+09:00` : null,
     });
     const consultation = await consultationRepo.getConsultationById(
       supabase,
@@ -388,6 +444,37 @@ export async function addConsultationLog(
     return { success: true, consultation: consultation ?? undefined };
   } catch (error) {
     return failure(error, "상담 기록 저장 중 오류가 발생했습니다", "addConsultationLog");
+  }
+}
+
+/**
+ * 다음 조치일·내용만 바꾸기 (원장·조교, 기록 없이). 날짜를 비우면 조치를 지운다.
+ */
+export async function setConsultationNextAction(
+  supabase: SupabaseClient,
+  consultationId: string,
+  input: ConsultationNextActionInput
+): Promise<ConsultationServiceResult> {
+  const parsed = consultationNextActionSchema.safeParse(input);
+  if (!parsed.success) {
+    return { success: false, error: parsed.error.issues[0].message };
+  }
+  const v = parsed.data;
+
+  try {
+    await consultationRepo.setConsultationNextAction(
+      supabase,
+      consultationId,
+      v.nextActionAt || null,
+      v.nextActionAt ? v.nextActionNote?.trim() || null : null
+    );
+    const consultation = await consultationRepo.getConsultationById(
+      supabase,
+      consultationId
+    );
+    return { success: true, consultation: consultation ?? undefined };
+  } catch (error) {
+    return failure(error, "다음 조치 저장 중 오류가 발생했습니다", "setConsultationNextAction");
   }
 }
 
@@ -434,7 +521,11 @@ export async function updateConsultationDetails(
 export async function closeConsultation(
   supabase: SupabaseClient,
   consultationId: string,
-  input: ConsultationCloseInput
+  input: ConsultationCloseInput,
+  options?: {
+    /** 이미 종료된 건에 결과만 채울 때: 원래 종료 시각을 유지 */
+    keepClosedAt?: string | null;
+  }
 ): Promise<ConsultationServiceResult> {
   const parsed = consultationCloseSchema.safeParse(input);
   if (!parsed.success) {
@@ -442,7 +533,13 @@ export async function closeConsultation(
   }
   const { outcome, notEnrolledReason } = parsed.data;
 
-  const [y, m, d] = todayKST().split("-").map(Number);
+  // 삭제 예정일은 종료일 + 1년. 과거에 종료된 건에 결과만 채울 때는 원래 종료일 기준
+  const closedDate = options?.keepClosedAt
+    ? new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(
+        new Date(options.keepClosedAt)
+      )
+    : todayKST();
+  const [y, m, d] = closedDate.split("-").map(Number);
   const purgeAfter = `${y + 1}-${String(m).padStart(2, "0")}-${String(
     // 2/29 → 다음 해 2/28
     m === 2 && d === 29 ? 28 : d
@@ -453,7 +550,7 @@ export async function closeConsultation(
     outcome,
     not_enrolled_reason: outcome === "not_enrolled" ? notEnrolledReason : null,
     enrolled: outcome === "enrolled",
-    closed_at: new Date().toISOString(),
+    closed_at: options?.keepClosedAt ?? new Date().toISOString(),
     next_action_at: null,
     next_action_note: null,
     purge_after: outcome === "enrolled" ? null : purgeAfter,
@@ -495,7 +592,11 @@ export async function reopenConsultation(
     closed_at: null,
     purge_after: null,
   };
-  if (consultation.outcome === "no_contact") {
+  // 연락 두절 종료가 넣은 판정만 되돌린다 (종료 뒤 원장이 따로 바꾼 판정은 유지)
+  if (
+    consultation.outcome === "no_contact" &&
+    consultation.exclude_reason === "no_contact"
+  ) {
     patch.is_target = null;
     patch.exclude_reason = null;
   }
@@ -517,6 +618,7 @@ export async function reopenConsultation(
 
 /**
  * 두 문의를 같은 학생으로 묶기 (원장). 이미 묶음 키가 있으면 그 키를 따른다.
+ * 둘이 서로 다른 묶음에 속해 있으면 b의 묶음 전체를 a의 묶음으로 합친다.
  */
 export async function linkSameStudent(
   supabase: SupabaseClient,
@@ -526,12 +628,33 @@ export async function linkSameStudent(
   try {
     const studentKey = a.student_key ?? b.student_key ?? crypto.randomUUID();
     await consultationRepo.setStudentKey(supabase, [a.id, b.id], studentKey);
+    if (b.student_key && b.student_key !== studentKey) {
+      await consultationRepo.replaceStudentKey(supabase, b.student_key, studentKey);
+    }
     void audit(supabase, AUDIT_ACTIONS.CONSULTATION_LINK, a.id, {
       linked_consultation: b.id,
     });
     return { success: true, studentKey };
   } catch (error) {
     return failure(error, "같은 학생 연결 중 오류가 발생했습니다", "linkSameStudent");
+  }
+}
+
+/**
+ * 같은 학생 묶음에서 이 문의만 빼기 (원장). 형제를 잘못 묶었을 때 쓴다.
+ */
+export async function unlinkSameStudent(
+  supabase: SupabaseClient,
+  consultationId: string
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    await consultationRepo.setStudentKey(supabase, [consultationId], null);
+    void audit(supabase, AUDIT_ACTIONS.CONSULTATION_LINK, consultationId, {
+      unlinked: true,
+    });
+    return { success: true };
+  } catch (error) {
+    return failure(error, "연결 해제 중 오류가 발생했습니다", "unlinkSameStudent");
   }
 }
 
@@ -575,34 +698,6 @@ export async function getConsultationsForProfile(
       logs: await consultationRepo.getConsultationLogs(supabase, consultation.id),
     }))
   );
-}
-
-/**
- * 상담 상태 변경 (어드민용)
- */
-export async function changeConsultationStatus(
-  supabase: SupabaseClient,
-  consultationId: string,
-  newStatus: "new" | "contacted" | "done"
-): Promise<ConsultationServiceResult> {
-  try {
-    const consultation = await consultationRepo.updateConsultationStatus(
-      supabase,
-      consultationId,
-      newStatus
-    );
-
-    return { success: true, consultation };
-  } catch (error) {
-    console.error("상담 상태 변경 실패:", error);
-    return {
-      success: false,
-      error:
-        error instanceof Error
-          ? error.message
-          : "상담 상태 변경 중 오류가 발생했습니다",
-    };
-  }
 }
 
 /**

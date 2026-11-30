@@ -34,6 +34,7 @@ npx playwright test --project=admin    # 어드민만
 npx playwright test --project=member   # 재원생만
 npx playwright test e2e/tests/public/home.spec.ts   # 파일 하나만
 npx playwright test -g "<테스트명>"                  # 이름으로 하나만
+E2E_WRITE=1 npx playwright test e2e/tests/admin/consultation-flow.spec.ts   # 상담 쓰기 흐름 (데이터를 만들고 지움 — 운영 DB에 연결된 서버에서는 금지)
 ```
 단위 테스트(Jest/Vitest)는 없다. 자동 테스트는 Playwright E2E뿐.
 
@@ -77,7 +78,7 @@ e2e/                   E2E 테스트 (Playwright) — helpers, fixtures, tests/{
 ## 도메인 용어
 | 용어 | 의미 | 혼동 주의 |
 |------|------|----------|
-| Consultation (상담 신청) | 외부 방문자의 입소/견학 문의(웹 신청 + 스태프 수동 접수). status: `new→contacted→done`. 종료 결과 `outcome`(enrolled/not_enrolled/no_contact)이 `enrolled`·`closed_at`·`purge_after`를 함께 정한다(`closeConsultation`). 대상 판정 `is_target`·`exclude_reason`은 별도 — 광고 성과 집계용. 연락 내용은 `consultation_logs`(RPC `add_consultation_log`) | Counseling과 **별개** 도메인 |
+| Consultation (상담 신청) | 외부 방문자의 입소/견학 문의(웹 신청 + 스태프 수동 접수). status: `new→contacted→done`. `phone`은 주 연락처(알림톡·중복 방지가 사용), `phone_owner`(student/parent)·`alt_phone`으로 학생·학부모 번호를 구분. 종료 결과 `outcome`(enrolled/not_enrolled/no_contact)이 `enrolled`·`closed_at`·`purge_after`를 함께 정한다(`closeConsultation`). 대상 판정 `is_target`·`exclude_reason`은 별도 — 광고 성과 집계용. 연락 내용은 `consultation_logs`(RPC `add_consultation_log`, 실제 상담 일시 `contacted_at`, 메모는 상태를 바꾸지 않음) | Counseling과 **별개** 도메인 |
 | Counseling (상담 기록) | 스태프↔재원생 상담 내역 기록. types: admission/career/etc | Consultation과 혼동 금지 |
 | 재원생 (student) | 등록된 학생. 계정 상태: `pending→active→inactive` | User(시스템 사용자)와 구분 |
 | 스태프 | admin · mentor · assistant 통칭. `isStaffRole()`로 판별 | |
@@ -140,6 +141,7 @@ e2e/                   E2E 테스트 (Playwright) — helpers, fixtures, tests/{
 - 스태프: username → 이메일(`@studycore.internal`) 조회 → `signInWithPassword` → `verify_staff_password` RPC
 - 잠금: 5회 실패 → 15분 (`login_attempts`)
 - 로그아웃: `signOut()` → `logout()` → `window.location.href = "/"`
+- 스태프 로그인 뒤 이동: `redirect` 쿼리가 있으면 그 주소, 없으면 조교는 `/admin/consultations`, 그 외는 홈 (`login/page.tsx`의 `destinationFor`). 조교에게는 공개 내비게이션(`Nav`·`MobileMenu`)에 "상담" 링크를 보인다(원장은 "관리자")
 
 ### 권한
 | 역할 | 접근 | 체크 함수 | 비고 |

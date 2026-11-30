@@ -153,6 +153,14 @@ export function Nav() {
                   관리자
                 </Link>
               )}
+              {isStaff && !canAccessAdmin && (
+                <Link
+                  href={ROUTES.ADMIN_CONSULTATIONS}
+                  className={linkStyle(pathname.startsWith("/admin"))}
+                >
+                  상담
+                </Link>
+              )}
               {isPending && (
                 <span className="hidden md:inline-flex items-center px-2.5 py-1 bg-stone text-muted text-caption font-medium">
                   승인 대기

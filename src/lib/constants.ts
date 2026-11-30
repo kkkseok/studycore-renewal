@@ -137,6 +137,7 @@ export const ROUTES = {
   ADMIN_MEAL: "/admin/meal",
   ADMIN_KAKAO: "/admin/kakao",
   ADMIN_GUIDE: "/admin/guide",
+  ADMIN_CONSULTATIONS: "/admin/consultations",
   ADMIN_SETTINGS: "/admin/settings",
 } as const;
 

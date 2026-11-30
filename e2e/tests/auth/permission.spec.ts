@@ -74,6 +74,19 @@ base.describe("역할별 접근 제어 @p1", () => {
       }
     });
 
+    base("assistant는 홈 내비게이션에서 상담 화면으로 갈 수 있다", async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto("/", { waitUntil: "networkidle" });
+      const link = page.getByRole("navigation").getByRole("link", { name: "상담", exact: true });
+      await expect(link.first()).toHaveAttribute("href", "/admin/consultations", {
+        timeout: 10000,
+      });
+      // 관리자 메뉴는 원장만
+      await expect(
+        page.getByRole("navigation").getByRole("link", { name: "관리자", exact: true })
+      ).toHaveCount(0);
+    });
+
     base("assistant가 /admin/members 접근 시 홈으로 리다이렉트", async ({
       page,
     }) => {

@@ -148,18 +148,88 @@ export const LOG_METHOD_LABELS: Record<LogMethod, string> = {
   memo: "메모",
 };
 
+/** 주 연락처가 누구 번호인지 */
+export const phoneOwnerValues = ["student", "parent"] as const;
+export type PhoneOwner = (typeof phoneOwnerValues)[number];
+export const PHONE_OWNER_LABELS: Record<PhoneOwner, string> = {
+  student: "학생",
+  parent: "학부모",
+};
+
+/** 홈페이지 상담 폼의 상담 유형 (consult_type) */
+export const CONSULT_TYPE_LABELS: Record<string, string> = {
+  admission: "등록 상담",
+  tour: "시설 견학",
+  program: "프로그램 문의",
+  etc: "기타",
+};
+
+/** 학년 입력 제안 (자유 입력도 허용 — 웹 신청의 "예비고3" 등과 섞이지 않게 같은 표기를 권한다) */
+export const GRADE_SUGGESTIONS = [
+  "중1",
+  "중2",
+  "중3",
+  "예비고1",
+  "고1",
+  "예비고2",
+  "고2",
+  "예비고3",
+  "고3",
+  "N수생",
+  "기타",
+] as const;
+
 /** 목록 탭 */
 export const consultationTabValues = ["todo", "active", "closed", "all"] as const;
 export type ConsultationTab = (typeof consultationTabValues)[number];
 
 const phoneRegex = /^01[0-9]-?[0-9]{3,4}-?[0-9]{4}$/;
 const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
+// <input type="datetime-local"> 값 (KST 기준으로 해석)
+const dateTimeLocalRegex = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+const optionalPhone = z
+  .string()
+  .regex(phoneRegex, "올바른 전화번호 형식을 입력해주세요")
+  .or(z.literal(""))
+  .optional();
 
 /** 오늘 날짜 (KST, YYYY-MM-DD) */
 export function todayKST(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(
     new Date()
   );
+}
+
+/** 지금 시각 (KST, datetime-local 형식 YYYY-MM-DDTHH:mm) */
+export function nowKSTDateTimeLocal(): string {
+  const text = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(new Date());
+  return text.replace(" ", "T");
+}
+
+/**
+ * 프로그램·문의일로 시즌 연도 제안
+ * - 윈터: 6월 이후 문의면 다음 해 (예: 2026-11 문의 → 윈터 2027)
+ * - 썸머: 문의한 해 (9월 이후 문의면 다음 해)
+ * - 학기 중·N수: 문의한 해
+ */
+export function suggestSeasonYear(
+  program: ConsultProgram | "" | null | undefined,
+  inquiredAt: string
+): number | null {
+  if (!program || program === "none") return null;
+  const [y, m] = inquiredAt.split("-").map(Number);
+  if (!y || !m) return null;
+  if (program === "winter") return m >= 6 ? y + 1 : y;
+  if (program === "summer") return m >= 9 ? y + 1 : y;
+  return y;
 }
 
 /**
@@ -277,6 +347,10 @@ export const consultationSchema = z.object({
   created_by: z.string().uuid().nullable(),
   purge_after: z.string().nullable(),
   anonymized_at: z.string().nullable(),
+  // 연락처 구분·마지막 연락 (마이그레이션 060)
+  phone_owner: z.enum(phoneOwnerValues).nullable(),
+  alt_phone: z.string().nullable(),
+  last_contact_at: z.string().nullable(),
 });
 
 export type Consultation = z.infer<typeof consultationSchema>;
@@ -288,6 +362,8 @@ export interface ConsultationLog {
   author_id: string | null;
   method: LogMethod;
   content: string;
+  /** 실제 상담 일시 (입력 시각 created_at과 다를 수 있음) */
+  contacted_at: string;
   created_at: string;
   /** 작성자 이름 (조회 시 조인) */
   author?: { name: string | null } | null;
@@ -295,7 +371,7 @@ export interface ConsultationLog {
 
 /** 목록 행: 상담 + 마지막 기록 */
 export type ConsultationListItem = Consultation & {
-  last_log: Pick<ConsultationLog, "content" | "created_at" | "method"> | null;
+  last_log: Pick<ConsultationLog, "content" | "contacted_at" | "method"> | null;
 };
 
 /** 같은 사람 후보·이전 이력 표시용 요약 */
@@ -304,6 +380,7 @@ export type ConsultationSummary = Pick<
   | "id"
   | "name"
   | "phone"
+  | "alt_phone"
   | "grade"
   | "inquired_at"
   | "status"
@@ -327,12 +404,25 @@ export const manualIntakeSchema = z.object({
     message: "접수 경로를 선택해주세요",
   }),
   phone: z.string().regex(phoneRegex, "올바른 전화번호 형식을 입력해주세요"),
+  /** 주 연락처가 누구 번호인지 ("" = 미확인) */
+  phoneOwner: z.enum(phoneOwnerValues).or(z.literal("")).optional(),
+  /** 보조 연락처 (주 연락처가 학부모면 학생 번호, 학생이면 학부모 번호) */
+  altPhone: optionalPhone,
   name: z.string().max(50, "이름은 50자 이하로 입력해주세요").optional(),
+  school: z.string().max(100, "학교는 100자 이하로 입력해주세요").optional(),
+  inflow: z.enum(inflowValues).or(z.literal("")).optional(),
+  seasonYear: z
+    .string()
+    .regex(/^(20\d{2})?$/, "시즌 연도를 확인해주세요")
+    .optional(),
   summary: z
     .string()
     .min(1, "문의 내용을 한 줄 이상 적어주세요")
     .max(1000, "문의 내용은 1000자 이하로 입력해주세요"),
-  inquiredAt: z.string().regex(dateRegex, "문의일을 확인해주세요"),
+  inquiredAt: z
+    .string()
+    .regex(dateRegex, "문의일을 확인해주세요")
+    .refine((v) => v <= todayKST(), "문의일은 오늘 이후일 수 없습니다"),
   grade: z.string().max(20, "학년은 20자 이하로 입력해주세요").optional(),
   program: z.enum(programValues).or(z.literal("")).optional(),
 });
@@ -354,8 +444,34 @@ export const consultationLogSchema = z.object({
     .string()
     .max(200, "다음 조치 내용은 200자 이하로 입력해주세요")
     .optional(),
+  /** 실제 상담 일시 (datetime-local, KST). 비우면 지금 */
+  contactedAt: z
+    .string()
+    .regex(dateTimeLocalRegex, "상담 일시를 확인해주세요")
+    // 서버(RPC)도 5분 넘는 미래 시각을 거부한다
+    .refine(
+      (v) => new Date(`${v}:00+09:00`).getTime() <= Date.now() + 5 * 60 * 1000,
+      "상담 일시는 지금보다 뒤일 수 없습니다"
+    )
+    .or(z.literal(""))
+    .optional(),
 });
 export type ConsultationLogInput = z.infer<typeof consultationLogSchema>;
+
+// 다음 조치일·내용만 바꾸기 (기록 없이)
+export const consultationNextActionSchema = z.object({
+  nextActionAt: z
+    .string()
+    .regex(dateRegex, "다음 조치일을 확인해주세요")
+    .or(z.literal("")),
+  nextActionNote: z
+    .string()
+    .max(200, "다음 조치 내용은 200자 이하로 입력해주세요")
+    .optional(),
+});
+export type ConsultationNextActionInput = z.infer<
+  typeof consultationNextActionSchema
+>;
 
 // 기본정보·분류 수정 스키마 (원장, 부분 업데이트)
 export const consultationDetailsSchema = z
@@ -367,7 +483,22 @@ export const consultationDetailsSchema = z
     program: z.enum(programValues).nullable().optional(),
     season_year: z.number().int().min(2020).max(2100).nullable().optional(),
     contact_channel: z.enum(contactChannelValues).nullable().optional(),
-    inquired_at: z.string().regex(dateRegex).optional(),
+    inquired_at: z
+      .string()
+      .regex(dateRegex)
+      .refine((v) => v <= todayKST(), "문의일은 오늘 이후일 수 없습니다")
+      .optional(),
+    // 주 연락처 정정 (숫자만). 알림톡·중복 방지가 쓰는 값이라 원장만, 감사 로그에 남긴다
+    phone: z
+      .string()
+      .regex(/^01[0-9]{8,9}$/, "주 연락처를 확인해주세요")
+      .optional(),
+    phone_owner: z.enum(phoneOwnerValues).nullable().optional(),
+    alt_phone: z
+      .string()
+      .regex(/^[0-9]{9,11}$/, "보조 연락처를 확인해주세요")
+      .nullable()
+      .optional(),
   })
   .strict();
 export type ConsultationDetailsInput = z.infer<typeof consultationDetailsSchema>;

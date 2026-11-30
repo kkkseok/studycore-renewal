@@ -199,6 +199,16 @@ export function MobileMenu({ isOpen, onClose }: MobileMenuProps) {
                     </Link>
                   </motion.div>
                 )}
+                {isStaff && !canAccessAdmin && (
+                  <motion.div variants={itemVariants}>
+                    <Link
+                      href={ROUTES.ADMIN_CONSULTATIONS}
+                      className={linkClass(pathname.startsWith("/admin"))}
+                    >
+                      상담
+                    </Link>
+                  </motion.div>
+                )}
 
                 <motion.div variants={itemVariants} className="border-t border-white/10 mt-6 pt-6">
                   <button
