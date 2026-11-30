@@ -19,7 +19,8 @@ export default defineConfig({
   globalTeardown: "./e2e/global-teardown.ts",
 
   use: {
-    baseURL: "http://localhost:3000",
+    // 3000번 포트를 다른 앱이 쓰고 있으면 E2E_BASE_URL로 대상 주소를 바꾼다
+    baseURL: process.env.E2E_BASE_URL || "http://localhost:3000",
     screenshot: "only-on-failure",
     trace: "on-first-retry",
     actionTimeout: 10000,

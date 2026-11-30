@@ -82,16 +82,46 @@ export async function middleware(request: NextRequest) {
       return NextResponse.redirect(url);
     }
 
-    // 유저 프로필 조회 (역할, 상태, 연락처, 강제 변경 플래그)
-    const { data: profile } = await supabase
+    // 유저 프로필 조회 (역할, 상태, 연락처)
+    // must_change_password는 따로 조회한다: 한 select에 넣으면 그 컬럼이 없는 DB에서
+    // 조회 전체가 실패해 아래 역할·상태 검사가 통째로 건너뛰어진다 (2026-11-30 운영에서 확인).
+    const { data: profile, error: profileError } = await supabase
       .from("profiles")
-      .select("role, status, phone, must_change_password")
+      .select("role, status, phone")
       .eq("id", user.id)
       .maybeSingle();
 
-    if (!profile) {
-      // 프로필 조회 실패 — 클라이언트에서 처리하도록 통과
+    if (profileError || !profile) {
+      if (profileError) {
+        console.error("[middleware] 프로필 조회 실패:", profileError.message);
+      }
+      // 역할을 확인할 수 없으면 어드민은 열지 않는다 (fail closed)
+      if (isAdminRoute) {
+        const url = request.nextUrl.clone();
+        url.pathname = ROUTES.HOME;
+        url.search = "";
+        return NextResponse.redirect(url);
+      }
+      // 그 외 보호 라우트는 클라이언트에서 처리하도록 통과 (데이터는 RLS가 보호)
       return supabaseResponse;
+    }
+
+    // 스태프만 강제 변경 플래그 조회. 실패하면 강제 변경 없이 진행하고 로그만 남긴다.
+    let mustChangePassword = false;
+    if (isStaffRole(profile.role)) {
+      const { data: flagRow, error: flagError } = await supabase
+        .from("profiles")
+        .select("must_change_password")
+        .eq("id", user.id)
+        .maybeSingle();
+      if (flagError) {
+        console.error(
+          "[middleware] must_change_password 조회 실패:",
+          flagError.message
+        );
+      } else {
+        mustChangePassword = flagRow?.must_change_password === true;
+      }
     }
 
     // 비활성화된 스태프는 보호 라우트·어드민 전체 차단 (재원생의 inactive 처리는 아래에서)
@@ -108,7 +138,7 @@ export async function middleware(request: NextRequest) {
     // 스태프 비밀번호 강제 변경: /my?force_password_change=1 외 보호 라우트 차단
     if (
       isStaffRole(profile.role) &&
-      profile.must_change_password === true
+      mustChangePassword
     ) {
       const isAllowedForcedPath =
         pathname === "/my" &&

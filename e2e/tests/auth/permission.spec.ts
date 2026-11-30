@@ -16,9 +16,11 @@ base.describe("역할별 접근 제어 @p1", () => {
     );
     base.use({ storageState: adminAuthPath });
 
-    base("admin이 /meal 접근 시 /admin으로 리다이렉트", async ({ page }) => {
-      await page.goto("/meal");
-      await expect(page).toHaveURL(/\/admin/, { timeout: 10000 });
+    base("admin이 /admin/meal 접근 시 /admin으로 리다이렉트 (숨김 기능)", async ({
+      page,
+    }) => {
+      await page.goto("/admin/meal");
+      await expect(page).toHaveURL(/\/admin$/, { timeout: 10000 });
     });
 
     base("admin이 /questions/new 접근 시 /admin으로 리다이렉트", async ({
