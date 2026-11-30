@@ -8,7 +8,6 @@ import {
   Users,
   Bell,
   MessageSquare,
-  UtensilsCrossed,
   Settings,
   BookOpen,
   LogOut,
@@ -52,7 +51,6 @@ const navGroups: NavGroup[] = [
     items: [
       { label: "회원 관리", href: "/admin/members", icon: Users },
       { label: "상담 관리", href: "/admin/consultations", icon: Phone },
-      { label: "도시락 관리", href: "/admin/meal", icon: UtensilsCrossed },
     ],
   },
   {

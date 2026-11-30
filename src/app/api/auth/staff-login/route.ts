@@ -101,6 +101,33 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // 3-1. 비활성화된 스태프 계정은 로그인 거부 (세션을 바로 닫는다)
+    const { data: statusRow, error: statusError } = await supabase
+      .from("profiles")
+      .select("status")
+      .eq("id", signInData.user.id)
+      .maybeSingle();
+
+    if (statusError) {
+      logger.error("스태프 상태 조회 실패", {
+        context: "staff-login",
+        data: statusError,
+      });
+      await supabase.auth.signOut();
+      return NextResponse.json(
+        { error: "계정 상태를 확인할 수 없습니다. 잠시 후 다시 시도해주세요." },
+        { status: 500 }
+      );
+    }
+
+    if (statusRow?.status === "inactive") {
+      await supabase.auth.signOut();
+      return NextResponse.json(
+        { error: "비활성화된 계정입니다. 관리자에게 문의해주세요." },
+        { status: 403 }
+      );
+    }
+
     // 4. 성공 응답 (세션 쿠키는 Supabase SSR이 자동 설정)
     return NextResponse.json({
       success: true,

@@ -17,6 +17,20 @@ export async function middleware(request: NextRequest) {
   // 세션 업데이트 및 유저 정보 가져오기
   const { supabaseResponse, user, supabase } = await updateSession(request);
 
+  // 도시락 기능은 사용하지 않는다: 메뉴에서 숨기고 주소 접근도 막는다 (코드·테이블은 보존)
+  if (pathname === "/meal" || pathname.startsWith("/meal/")) {
+    const url = request.nextUrl.clone();
+    url.pathname = ROUTES.HOME;
+    url.search = "";
+    return NextResponse.redirect(url);
+  }
+  if (pathname === "/admin/meal" || pathname.startsWith("/admin/meal/")) {
+    const url = request.nextUrl.clone();
+    url.pathname = ROUTES.ADMIN;
+    url.search = "";
+    return NextResponse.redirect(url);
+  }
+
   // 공개 라우트는 통과
   const isProtectedRoute = PROTECTED_ROUTES.some((route) =>
     pathname.startsWith(route)
@@ -78,6 +92,17 @@ export async function middleware(request: NextRequest) {
     if (!profile) {
       // 프로필 조회 실패 — 클라이언트에서 처리하도록 통과
       return supabaseResponse;
+    }
+
+    // 비활성화된 스태프는 보호 라우트·어드민 전체 차단 (재원생의 inactive 처리는 아래에서)
+    if (
+      isStaffRole(profile.role) &&
+      profile.status === USER_STATUS.INACTIVE
+    ) {
+      const url = request.nextUrl.clone();
+      url.pathname = "/account-inactive";
+      url.search = "";
+      return NextResponse.redirect(url);
     }
 
     // 스태프 비밀번호 강제 변경: /my?force_password_change=1 외 보호 라우트 차단
