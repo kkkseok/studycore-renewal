@@ -134,7 +134,7 @@
 
 - [ ] 스태프 로그인 E2E(운영 대상 가능 범위) + 카카오 로그인 수동 1회 (완료 기준 6)
 - [ ] 테스트 상담 1건 → 저장·알림 확인 후 삭제 (완료 기준 7). 관리자 알림톡 도착(👤) + `notification_logs` 수신 번호가 기존 `ADMIN_PHONE`과 일치
-- [ ] 랜딩 안내 LMS: 운영 `notify-consult`를 직접 호출해 본인 번호로 1건(상담 행은 만들지 않음) → `applicantGuide: "sent"` + 도착 확인(👤). 5-3 B면 생략하고 중단 상태를 기록
+- [ ] 랜딩 신청자 안내(2026-11-28부터 알림톡 우선, 실패 시 LMS): 운영 `notify-consult`를 직접 호출해 본인 번호로 1건(상담 행은 만들지 않음) → `applicantGuide: "sent"` + 알림톡 도착 확인(👤), `notification_logs.type='alimtalk'`. 같은 번호는 30일 중복 방지에 걸리므로(`skipped_duplicate`) 최근 30일 안에 안내를 받지 않은 번호를 쓰거나 해당 발송 기록을 먼저 지울 것. LMS 대체 경로는 알림톡이 성공하면 검증되지 않음 — 5-3 A 이후 문자 발송 확인은 관리자 SMS 등 다른 경로로
 - [ ] `report.studycore.kr` 조회 확인 (완료 기준 8)
 - [ ] 랜딩 `/landing/winter-2027` 응답 및 리드 제출 경로 확인
 - [ ] 👤 Supabase MCP 커넥터를 새 프로젝트로 재연결
