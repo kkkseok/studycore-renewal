@@ -33,6 +33,8 @@ interface NavItem {
   href: string;
   icon: LucideIcon;
   assistantVisible?: boolean;
+  /** 조교에게만 보이는 항목 (어드민 화면 대신 쓰는 링크) */
+  assistantOnly?: boolean;
 }
 
 interface NavGroup {
@@ -47,31 +49,33 @@ const navGroups: NavGroup[] = [
     ],
   },
   {
-    title: "관리",
+    title: "모집",
     items: [
-      { label: "회원 관리", href: "/admin/members", icon: Users },
-      { label: "상담 관리", href: "/admin/consultations", icon: Phone },
+      { label: "상담", href: "/admin/consultations", icon: Phone, assistantVisible: true },
+      { label: "랜딩페이지", href: "/admin/landings", icon: Megaphone },
     ],
   },
   {
-    title: "콘텐츠",
+    title: "재원생",
     items: [
-      { label: "공지 관리", href: "/admin/notices", icon: Bell },
-      { label: "질문 관리", href: "/admin/questions", icon: MessageSquare },
-      { label: "블로그 관리", href: "/admin/blog", icon: FileText },
+      { label: "회원", href: "/admin/members", icon: Users },
+      { label: "질문", href: "/admin/questions", icon: MessageSquare },
+      // 조교는 어드민 질문 화면 대신 질문방에서 답변한다
+      { label: "질문", href: "/questions", icon: MessageSquare, assistantVisible: true, assistantOnly: true },
+      { label: "공지", href: "/admin/notices", icon: Bell },
     ],
   },
   {
     title: "홈페이지",
     items: [
-      { label: "프로그램 관리", href: "/admin/programs", icon: GraduationCap },
-      { label: "공간 관리", href: "/admin/spaces", icon: ImageIcon },
-      { label: "팝업 관리", href: "/admin/popups", icon: Layers },
-      { label: "랜딩페이지 관리", href: "/admin/landings", icon: Megaphone },
+      { label: "프로그램", href: "/admin/programs", icon: GraduationCap },
+      { label: "공간", href: "/admin/spaces", icon: ImageIcon },
+      { label: "팝업", href: "/admin/popups", icon: Layers },
+      { label: "블로그", href: "/admin/blog", icon: FileText },
     ],
   },
   {
-    title: "운영",
+    title: "설정",
     items: [
       { label: "매뉴얼", href: "/admin/guide", icon: BookOpen, assistantVisible: true },
       { label: "설정", href: "/admin/settings", icon: Settings },
@@ -129,7 +133,7 @@ export function AdminSidebar() {
       ...group,
       items: group.items.filter((item) => {
         if (isAssistantRole) return item.assistantVisible === true;
-        return true;
+        return !item.assistantOnly;
       }),
     }))
     .filter((group) => group.items.length > 0);

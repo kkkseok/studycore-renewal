@@ -50,6 +50,30 @@ base.describe("역할별 접근 제어 @p1", () => {
       await expect(page).toHaveURL(/\/admin\/guide/, { timeout: 10000 });
     });
 
+    base("assistant가 /admin/consultations에서 조회·접수만 가능", async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto("/admin/consultations", { waitUntil: "networkidle" });
+      await expect(page).toHaveURL(/\/admin\/consultations/, { timeout: 10000 });
+      await expect(page.getByRole("button", { name: "문의 추가" })).toBeVisible();
+      // 사이드바: 조교는 상담·질문·매뉴얼만
+      await expect(page.getByRole("link", { name: "회원", exact: true })).toHaveCount(0);
+
+      await page.getByRole("tab", { name: /전체/ }).click();
+      await expect(page.getByText("불러오는 중...")).toHaveCount(0, { timeout: 10000 });
+      if ((await page.getByText("상담 문의가 없습니다.").count()) === 0) {
+        await page.locator("tbody tr").first().click();
+        const panel = page.getByRole("complementary", { name: /상담 상세/ });
+        await expect(panel).toBeVisible();
+        // 기록은 가능, 종료·삭제·판정은 원장만
+        await expect(panel.getByRole("button", { name: /기록/ })).toBeVisible();
+        await expect(panel.getByText("종료 처리는 원장님이 합니다.")).toBeVisible();
+        await expect(panel.getByText("이 문의 삭제")).toHaveCount(0);
+        await expect(panel.getByLabel("대상 리드 판정")).toBeDisabled();
+      }
+    });
+
     base("assistant가 /admin/members 접근 시 홈으로 리다이렉트", async ({
       page,
     }) => {

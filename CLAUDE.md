@@ -77,7 +77,7 @@ e2e/                   E2E 테스트 (Playwright) — helpers, fixtures, tests/{
 ## 도메인 용어
 | 용어 | 의미 | 혼동 주의 |
 |------|------|----------|
-| Consultation (상담 신청) | 외부 방문자의 입소/견학 문의. status: `new→contacted→done`. 통화 후 결과: `is_target`(대상 리드, NULL=미판정)·`exclude_reason`(대상 아님일 때만)·`enrolled`(등록) — 광고 성과(대상 리드당 비용) 집계용 | Counseling과 **별개** 도메인 |
+| Consultation (상담 신청) | 외부 방문자의 입소/견학 문의(웹 신청 + 스태프 수동 접수). status: `new→contacted→done`. 종료 결과 `outcome`(enrolled/not_enrolled/no_contact)이 `enrolled`·`closed_at`·`purge_after`를 함께 정한다(`closeConsultation`). 대상 판정 `is_target`·`exclude_reason`은 별도 — 광고 성과 집계용. 연락 내용은 `consultation_logs`(RPC `add_consultation_log`) | Counseling과 **별개** 도메인 |
 | Counseling (상담 기록) | 스태프↔재원생 상담 내역 기록. types: admission/career/etc | Consultation과 혼동 금지 |
 | 재원생 (student) | 등록된 학생. 계정 상태: `pending→active→inactive` | User(시스템 사용자)와 구분 |
 | 스태프 | admin · mentor · assistant 통칭. `isStaffRole()`로 판별 | |
@@ -145,7 +145,7 @@ e2e/                   E2E 테스트 (Playwright) — helpers, fixtures, tests/{
 | 역할 | 접근 | 체크 함수 | 비고 |
 |------|------|----------|------|
 | student | 공개 + 재원생 페이지 | `isStudent()` | status=active 필수 |
-| assistant | + /admin/guide 만 | `isStaffRole()` | 사이드바에 "조교 온보딩"만 표시 |
+| assistant | + /admin/guide, /admin/consultations | `isStaffRole()` | 사이드바에 상담·질문(→`/questions`)·매뉴얼만 표시. 상담은 조회·문의 접수·기록만(종료·판정·연결·삭제는 admin) |
 | mentor | + /admin/* 전체 | `hasAdminAccess()` | admin과 동일 권한 |
 | admin | /admin/* 전체 | `hasAdminAccess()` | mentor와 동일 권한 |
 
@@ -155,7 +155,7 @@ e2e/                   E2E 테스트 (Playwright) — helpers, fixtures, tests/{
    - `/notices`는 비로그인 접근 허용 (visibility='public' 게시글만 표시)
    - `/manual`은 비로그인 접근 허용 (type='manual' + is_visible=true 섹션만 표시, 스태프는 ?tab=onboarding 추가 노출)
    - `ADMIN_ROUTES`: admin/mentor 필수 (`/admin`)
-   - `ASSISTANT_ROUTES`: staff 필수 (`/admin/guide`)
+   - `ASSISTANT_ROUTES`: staff 필수 (`/admin/guide`, `/admin/consultations`)
    - 위 3개 목록은 `src/lib/constants.ts`에 있지만, 아래 재원생/스태프 전용 라우트는 `middleware.ts` 안에 하드코딩되어 있다
    - 재원생 전용 라우트: `/meal`, `/reviews/write`, `/questions/new` — 스태프 접근 차단 (admin/mentor→`/admin`, assistant→홈)
    - 스태프 전용 라우트: `/guide` — 학생 접근 차단 (스태프는 `/manual?tab=onboarding`으로 리다이렉트)
@@ -165,10 +165,10 @@ e2e/                   E2E 테스트 (Playwright) — helpers, fixtures, tests/{
    - student 연락처(`phone`) 미입력 시 `/my` 외 보호 라우트 → `/my`로 이동
    - 위 검사는 보호 라우트(`PROTECTED_ROUTES`·`ADMIN_ROUTES`) 진입 시에만 수행된다. 공개 페이지에서는 프로필을 조회하지 않음 (예외: 두 상태 안내 페이지는 status만 조회)
 2. **admin/layout.tsx** — 클라이언트 사이드 이중 체크
-   - `/admin/guide`: `isStaff` 체크 (assistant 허용)
+   - `ASSISTANT_ROUTES`(`/admin/guide`, `/admin/consultations`): `isStaff` 체크 (assistant 허용)
    - 그 외 `/admin/*`: `canAccessAdmin` 체크 (admin+mentor만)
 3. **AdminSidebar.tsx** — 역할별 메뉴 필터링
-   - assistant: `assistantVisible: true`인 메뉴만 표시
+   - assistant: `assistantVisible: true`인 메뉴만 표시 (`assistantOnly` 항목은 조교에게만 — 질문방 링크)
    - admin/mentor: 전체 메뉴 표시
 
 **질문 관리 권한**: 질문 답변/고정/답변 삭제는 `canAccessAdmin`(admin+mentor)만 가능. assistant는 불가. 마지막 답변 삭제 시 질문 상태가 `pending`으로 자동 복원.

@@ -152,8 +152,9 @@ export const PROTECTED_ROUTES = [
 // 어드민 라우트 (admin 역할 필요)
 export const ADMIN_ROUTES = ["/admin"] as const;
 
-// 조교 온보딩 라우트 (assistant 또는 admin 역할 필요)
-export const ASSISTANT_ROUTES = ["/admin/guide"] as const;
+// 조교도 들어갈 수 있는 어드민 라우트 (스태프 전체). 그 외 /admin/*은 admin 권한 필요
+// - /admin/consultations: 조교는 조회·문의 접수·상담 기록만 (종료·판정·삭제는 화면과 RLS가 막는다)
+export const ASSISTANT_ROUTES = ["/admin/guide", "/admin/consultations"] as const;
 
 // 카카오 API
 export const KAKAO = {

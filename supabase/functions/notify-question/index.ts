@@ -46,7 +46,9 @@ serve(async (req: Request) => {
     const { data: mentors, error: mentorError } = await supabase
       .from("profiles")
       .select("id, name, phone")
-      .in("role", ["mentor", "admin"])
+      // 새 질문 알림은 활성 상태인 원장(admin)에게만
+      .eq("role", "admin")
+      .eq("status", "active")
       .not("phone", "is", null);
 
     if (mentorError) {

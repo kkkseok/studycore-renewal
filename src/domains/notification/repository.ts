@@ -208,15 +208,29 @@ export async function getStudentContact(
 }
 
 /**
- * 질문 작성자의 멘토 조회 (질문방 담당 멘토)
- * 현재는 모든 멘토에게 알림 발송
+ * 새 질문 알림 수신자 — 활성 상태인 원장(admin)에게만 보낸다
  */
 export async function getQuestionMentors(
   supabase: SupabaseClient,
   questionId: string // 추후 질문 담당 멘토 기능 추가 시 사용
 ): Promise<NotificationTarget[]> {
   void questionId; // 추후 사용 예정
-  return getMentorContacts(supabase);
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("id, name, phone")
+    .eq("role", "admin")
+    .eq("status", "active")
+    .not("phone", "is", null);
+
+  if (error) {
+    throw new Error(`질문 알림 수신자 조회 실패: ${error.message}`);
+  }
+
+  return (data || []).map((profile) => ({
+    userId: profile.id,
+    name: profile.name,
+    phone: profile.phone,
+  }));
 }
 
 // ─────────────────────────────────────────────

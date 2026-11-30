@@ -17,7 +17,7 @@ const CreateStaffSchema = z.object({
     .string()
     .min(4, "아이디는 4자 이상이어야 합니다")
     .regex(/^[a-z0-9_]+$/, "영문 소문자, 숫자, 밑줄만 사용 가능합니다"),
-  role: z.enum(["assistant", "mentor", "admin"]),
+  role: z.enum(["assistant", "admin"]),
 });
 
 type CreateStaffInput = z.infer<typeof CreateStaffSchema>;
@@ -250,7 +250,6 @@ export default function AdminMemberNewPage() {
                 className="input-admin"
               >
                 <option value="assistant">조교</option>
-                <option value="mentor">멘토</option>
                 <option value="admin">관리자</option>
               </select>
             </div>

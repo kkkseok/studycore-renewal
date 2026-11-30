@@ -7,6 +7,7 @@ import { ArrowLeft, Plus, Calendar, User } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@/components/common/Button";
+import { ProfileConsultationHistory } from "@/components/admin/consultations/ProfileConsultationHistory";
 import { createBrowserClient } from "@/lib/supabase/client";
 import { useToast } from "@/components/common/Toast";
 import { useUserStore } from "@/stores/useUserStore";
@@ -279,6 +280,9 @@ export default function AdminMemberConsultPage() {
           ))
         )}
       </div>
+
+      {/* 등록 전 문의 (상담 화면에서 이 재원생과 연결한 문의) */}
+      <ProfileConsultationHistory profileId={memberId} />
     </div>
   );
 }

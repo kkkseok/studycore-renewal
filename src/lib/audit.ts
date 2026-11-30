@@ -33,6 +33,12 @@ export const AUDIT_ACTIONS = {
 
   // 상담 관련
   CONSULTATION_OUTCOME_UPDATE: "consultation.outcome_update",
+  CONSULTATION_MANUAL_CREATE: "consultation.manual_create",
+  CONSULTATION_DETAILS_UPDATE: "consultation.details_update",
+  CONSULTATION_CLOSE: "consultation.close",
+  CONSULTATION_REOPEN: "consultation.reopen",
+  CONSULTATION_LINK: "consultation.link",
+  CONSULTATION_DELETE: "consultation.delete",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];

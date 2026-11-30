@@ -1,432 +1,346 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState, useCallback } from "react";
-import { ChevronDown, ChevronUp, Phone, Trash2 } from "lucide-react";
-import { createBrowserClient } from "@/lib/supabase/client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Plus, Search } from "lucide-react";
+import { Badge, Button, Pagination } from "@/components/common";
 import { useToast } from "@/components/common/Toast";
-import { Badge, Pagination } from "@/components/common";
-import { ConfirmModal } from "@/components/admin/ConfirmModal";
+import { ConsultationDetailPanel } from "@/components/admin/consultations/ConsultationDetailPanel";
+import { ConsultationIntakeModal } from "@/components/admin/consultations/ConsultationIntakeModal";
 import {
+  STATUS_BADGE_VARIANT,
+  diffDays,
+  displayName,
+  programLabel,
+  shortDate,
+  stateLabel,
+  toKSTDate,
+} from "@/components/admin/consultations/labels";
+import {
+  getConsultation,
   getConsultationList,
-  changeConsultationStatus,
-  changeConsultationOutcome,
-  deleteConsultation,
+  getConsultationTabCounts,
 } from "@/domains/consultation/service";
-import type {
-  Consultation,
-  ConsultationOutcomeInput,
-  ConsultationStatusType,
-  ExcludeReasonType,
+import {
+  INFLOW_LABELS,
+  INTAKE_CHANNEL_LABELS,
+  todayKST,
+  type Consultation,
+  type ConsultationListItem,
+  type ConsultationTab,
 } from "@/domains/consultation/model";
-import { formatDistanceToNow } from "@/lib/utils";
-import { formatPhoneDisplay } from "@/hooks/usePhoneFormat";
+import { createBrowserClient } from "@/lib/supabase/client";
+import { cn } from "@/lib/utils";
+import { useUserStore } from "@/stores/useUserStore";
 
-const STATUS_LABELS: Record<string, string> = {
-  new: "신규",
-  contacted: "연락함",
-  done: "완료",
-};
-
-const STATUS_BADGE_VARIANT: Record<string, "warning" | "info" | "success"> = {
-  new: "warning",
-  contacted: "info",
-  done: "success",
-};
-
-const CONSULT_TYPE_LABELS: Record<string, string> = {
-  admission: "등록 상담",
-  tour: "시설 견학",
-  program: "프로그램 문의",
-  etc: "기타",
-};
-
-// 유입 경로(source) → 어드민 표시 라벨. homepage 외 값은 광고 캠페인.
-const SOURCE_LABELS: Record<string, string> = {
-  lp_studycore_summer_2026: "썸머스쿨 광고",
-  "winter-2027": "윈터스쿨 광고",
-};
-
-// 대상 리드 판정: 선택 하나로 is_target + exclude_reason을 함께 정한다.
-// "" = 미판정, "target" = 대상, 나머지 = 대상 아님 + 사유
-const TARGET_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: "", label: "미판정" },
-  { value: "target", label: "대상" },
-  { value: "grade", label: "아님·학년" },
-  { value: "region", label: "아님·지역" },
-  { value: "no_contact", label: "아님·연락 안 됨" },
-  { value: "other", label: "아님·기타" },
+const TABS: Array<{ value: ConsultationTab; label: string }> = [
+  { value: "todo", label: "할 일" },
+  { value: "active", label: "진행 중" },
+  { value: "closed", label: "종료" },
+  { value: "all", label: "전체" },
 ];
 
-// 등록 여부: "" = 미정
-const ENROLLED_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: "", label: "미정" },
-  { value: "yes", label: "등록" },
-  { value: "no", label: "미등록" },
-];
-
-/** 레코드 → 대상 판정 select 값 */
-function targetValue(c: Consultation): string {
-  if (c.is_target === true) return "target";
-  if (c.is_target === false) return c.exclude_reason ?? "other";
-  return "";
-}
-
-/** 레코드 → 등록 select 값 */
-function enrolledValue(c: Consultation): string {
-  if (c.enrolled === true) return "yes";
-  if (c.enrolled === false) return "no";
-  return "";
-}
-
-// utm 상세(확장 영역) 표시용 라벨
-const UTM_LABELS: Record<string, string> = {
-  utm_source: "소스",
-  utm_medium: "매체",
-  utm_campaign: "캠페인",
-  utm_content: "콘텐츠",
-  utm_term: "검색어",
-  fbclid: "FB 클릭ID",
-  landing_page_id: "랜딩 ID",
-  inflow_url: "유입 URL",
-  product: "상품",
+const EMPTY_TEXT: Record<ConsultationTab, string> = {
+  todo: "지금 연락할 문의가 없습니다.",
+  active: "진행 중인 문의가 없습니다.",
+  closed: "종료된 문의가 없습니다.",
+  all: "상담 문의가 없습니다.",
 };
 
-/** 유입 경로 라벨 (homepage가 아니면 캠페인 라벨 또는 "광고") */
-function sourceLabel(source: string): string {
-  return SOURCE_LABELS[source] ?? "광고";
-}
+const PAGE_SIZE = 20;
 
-/** utm 객체에서 값이 있는 항목만 라벨·값 쌍으로 추출 */
-function utmEntries(
-  utm: Record<string, unknown> | null
-): Array<{ label: string; value: string }> {
-  if (!utm) return [];
-  return Object.entries(utm)
-    .filter(([, v]) => v !== null && v !== undefined && v !== "")
-    .map(([k, v]) => ({ label: UTM_LABELS[k] ?? k, value: String(v) }));
+/** 다음 조치일 표시: 지났으면 강조 */
+function NextAction({ item, today }: { item: ConsultationListItem; today: string }) {
+  if (item.status === "done") return <span className="text-muted">-</span>;
+  if (!item.next_action_at) {
+    return item.status === "new" ? (
+      <span className="text-[var(--color-status-warning)]">첫 연락 필요</span>
+    ) : (
+      <span className="text-muted">미정</span>
+    );
+  }
+  const late = diffDays(item.next_action_at, today);
+  return (
+    <span className={late > 0 ? "text-[var(--color-status-error)]" : "text-ink"}>
+      {shortDate(item.next_action_at)}
+      {late > 0 ? ` (${late}일 지남)` : late === 0 ? " (오늘)" : ""}
+    </span>
+  );
 }
 
 export default function AdminConsultationsPage() {
   const supabase = createBrowserClient();
   const { toast } = useToast();
+  // 종료·판정·연결·삭제·기본정보 수정은 원장 권한. 조교는 조회와 접수·기록만
+  const { canAccessAdmin } = useUserStore();
 
-  const [consultations, setConsultations] = useState<Consultation[]>([]);
+  const [items, setItems] = useState<ConsultationListItem[]>([]);
   const [total, setTotal] = useState(0);
+  const [counts, setCounts] = useState<Record<ConsultationTab, number> | null>(null);
+  const [tab, setTab] = useState<ConsultationTab>("todo");
   const [page, setPage] = useState(1);
-  const [statusFilter, setStatusFilter] = useState<string>("");
-  const [sourceFilter, setSourceFilter] = useState<"" | "homepage" | "ad">("");
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState<Consultation | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
-  const [savingIds, setSavingIds] = useState<Set<string>>(new Set());
-  const pageSize = 15;
+  const [isIntakeOpen, setIsIntakeOpen] = useState(false);
 
-  // 목록 조회 순번: 늦게 도착한 이전 조회 응답이 최신 화면을 덮어쓰지 않도록 마지막 조회만 반영
+  const today = todayKST();
+
+  // 늦게 도착한 이전 조회 응답이 최신 화면을 덮어쓰지 않도록 마지막 조회만 반영
   const fetchSeq = useRef(0);
-  const isFetchingRef = useRef(false);
 
-  const fetchData = useCallback(async () => {
-    const seq = ++fetchSeq.current;
-    isFetchingRef.current = true;
-    setIsLoading(true);
-    try {
-      const result = await getConsultationList(supabase, {
-        status: statusFilter || undefined,
-        source: sourceFilter || undefined,
-        page,
-        pageSize,
-      });
-      if (seq !== fetchSeq.current) return;
-      setConsultations(result.consultations);
-      setTotal(result.total);
-    } catch {
-      if (seq === fetchSeq.current) {
-        toast({ variant: "error", description: "상담 목록 로드 실패" });
+  const fetchData = useCallback(
+    async (options?: { silent?: boolean }) => {
+      const seq = ++fetchSeq.current;
+      if (!options?.silent) setIsLoading(true);
+      try {
+        const [list, tabCounts] = await Promise.all([
+          getConsultationList(supabase, { tab, search, page, pageSize: PAGE_SIZE }),
+          getConsultationTabCounts(supabase),
+        ]);
+        if (seq !== fetchSeq.current) return;
+        setItems(list.consultations);
+        setTotal(list.total);
+        setCounts(tabCounts);
+      } catch {
+        if (seq === fetchSeq.current) {
+          toast({ variant: "error", description: "상담 목록을 불러오지 못했습니다." });
+        }
+      } finally {
+        if (seq === fetchSeq.current) setIsLoading(false);
       }
-    } finally {
-      if (seq === fetchSeq.current) {
-        isFetchingRef.current = false;
-        setIsLoading(false);
-      }
-    }
-  }, [supabase, statusFilter, sourceFilter, page, pageSize, toast]);
+    },
+    [supabase, tab, search, page, toast]
+  );
 
   useEffect(() => {
     fetchData();
   }, [fetchData]);
 
-  const handleStatusChange = async (
-    id: string,
-    newStatus: ConsultationStatusType
-  ) => {
-    const result = await changeConsultationStatus(supabase, id, newStatus);
-    if (result.success) {
-      toast({ variant: "success", description: "상태가 변경되었습니다." });
-      fetchData();
-    } else {
-      toast({ variant: "error", description: result.error || "상태 변경 실패" });
+  // 검색어 입력이 멈추면 반영
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearch(searchInput.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  const handleTabChange = (next: ConsultationTab) => {
+    setTab(next);
+    setPage(1);
+  };
+
+  const handleChanged = (updated: Consultation) => {
+    setSelected(updated);
+    // 탭 이동(예: 할 일 → 진행 중)·건수·마지막 기록이 바뀌므로 목록을 조용히 다시 불러온다
+    void fetchData({ silent: true });
+  };
+
+  const handleDeleted = () => {
+    setSelected(null);
+    void fetchData({ silent: true });
+  };
+
+  const handleOpenOther = async (id: string) => {
+    try {
+      const other = await getConsultation(supabase, id);
+      if (other) setSelected(other);
+      else toast({ variant: "error", description: "문의를 찾을 수 없습니다." });
+    } catch {
+      toast({ variant: "error", description: "문의를 불러오지 못했습니다." });
     }
   };
 
-  // 상담 결과 저장: 바꾼 칸만 보내고(부분 업데이트), 저장 중에는 그 행의 선택 칸을 잠근다.
-  // 목록 전체를 다시 불러오지 않고 응답으로 받은 행만 교체해 오래된 조회 결과가 덮어쓰지 않게 한다.
-  const saveOutcome = async (id: string, outcome: ConsultationOutcomeInput) => {
-    setSavingIds((prev) => new Set(prev).add(id));
-    const result = await changeConsultationOutcome(supabase, id, outcome);
-    if (result.success && result.consultation) {
-      const updated = result.consultation;
-      setConsultations((prev) => prev.map((x) => (x.id === id ? updated : x)));
-      // 저장 전에 시작된 조회가 진행 중이면 그 응답은 이전 값일 수 있으므로 다시 조회한다
-      // (새 조회가 순번을 올려 이전 응답은 버려짐)
-      if (isFetchingRef.current) fetchData();
-      toast({ variant: "success", description: "상담 결과가 저장되었습니다." });
-    } else {
-      toast({ variant: "error", description: result.error || "저장 실패" });
-    }
-    setSavingIds((prev) => {
-      const next = new Set(prev);
-      next.delete(id);
-      return next;
-    });
+  const handleCreated = (created: Consultation) => {
+    setIsIntakeOpen(false);
+    setSelected(created);
+    void fetchData({ silent: true });
   };
 
-  const handleTargetChange = (id: string, value: string) =>
-    saveOutcome(id, {
-      is_target: value === "" ? null : value === "target",
-      exclude_reason:
-        value === "" || value === "target" ? null : (value as ExcludeReasonType),
-    });
-
-  const handleEnrolledChange = (id: string, value: string) =>
-    saveOutcome(id, { enrolled: value === "" ? null : value === "yes" });
-
-  const handleDelete = async () => {
-    if (!deleteTargetId) return;
-    setIsDeleting(true);
-    const result = await deleteConsultation(supabase, deleteTargetId);
-    if (result.success) {
-      toast({ variant: "success", description: "삭제되었습니다." });
-      fetchData();
-    } else {
-      toast({ variant: "error", description: result.error || "삭제 실패" });
-    }
-    setIsDeleting(false);
-    setDeleteTargetId(null);
-  };
-
-  const totalPages = Math.ceil(total / pageSize);
+  const totalPages = Math.ceil(total / PAGE_SIZE);
 
   return (
-    <div className="space-y-6">
-      {/* 필터 */}
-      <div className="flex items-center gap-3">
-        <select
-          value={statusFilter}
-          onChange={(e) => {
-            setStatusFilter(e.target.value);
-            setPage(1);
-          }}
-          className="border border-rule px-3 py-2 text-body focus:border-navy focus:outline-none"
-        >
-          <option value="">전체 상태</option>
-          <option value="new">신규</option>
-          <option value="contacted">연락함</option>
-          <option value="done">완료</option>
-        </select>
-        <select
-          value={sourceFilter}
-          onChange={(e) => {
-            setSourceFilter(e.target.value as "" | "homepage" | "ad");
-            setPage(1);
-          }}
-          className="border border-rule px-3 py-2 text-body focus:border-navy focus:outline-none"
-        >
-          <option value="">전체 유입</option>
-          <option value="ad">광고 유입</option>
-          <option value="homepage">홈페이지</option>
-        </select>
-        <span className="text-body text-muted">총 {total}건</span>
+    <div>
+      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+        <p className="text-secondary text-muted">
+          입소·견학 문의의 연락 기록과 결과를 관리합니다.
+        </p>
+        <Button type="button" size="sm" onClick={() => setIsIntakeOpen(true)}>
+          <Plus className="mr-1 h-4 w-4" />
+          문의 추가
+        </Button>
       </div>
 
-      {/* 목록 */}
-      <div className="border border-rule bg-white overflow-x-auto">
-        {/* 테이블 헤더 */}
-        <div className="grid grid-cols-[minmax(150px,1fr)_96px_88px_64px_72px_88px_120px_80px_44px] gap-4 border-b border-rule px-4 py-3 text-caption font-medium text-muted bg-stone min-w-[960px]">
-          <span>이름 / 연락처</span>
-          <span>유입</span>
-          <span>상담 유형</span>
-          <span>상태</span>
-          <span>신청일</span>
-          <span>상태 변경</span>
-          <span>대상 리드</span>
-          <span>등록</span>
-          <span>삭제</span>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="상담 목록 구분">
+          {TABS.map((t) => (
+            <button
+              key={t.value}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.value}
+              onClick={() => handleTabChange(t.value)}
+              className={cn(
+                "border px-3 py-1.5 text-body cursor-pointer transition-colors duration-200",
+                tab === t.value
+                  ? "border-navy bg-navy text-white"
+                  : "border-rule bg-white text-ink hover:border-navy"
+              )}
+            >
+              {t.label}
+              {counts && <span className="ml-1.5 text-caption">{counts[t.value]}</span>}
+            </button>
+          ))}
+        </div>
+        <label className="relative block w-full sm:w-64">
+          <span className="sr-only">이름 또는 연락처 검색</span>
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+          <input
+            className="input-admin"
+            // input-admin의 좌우 패딩보다 우선해 아이콘 자리를 비운다
+            style={{ paddingLeft: "2rem" }}
+            placeholder="이름 또는 연락처"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+          />
+        </label>
+      </div>
+
+      <div
+        className={cn(
+          "grid gap-4 items-start",
+          selected && "xl:grid-cols-[minmax(0,1fr)_440px]"
+        )}
+      >
+        <div className={cn(selected && "hidden xl:block")}>
+          <div className="border border-rule bg-white overflow-x-auto">
+            <table className="w-full min-w-[640px] text-left">
+              <thead>
+                <tr className="border-b border-rule bg-stone text-caption text-muted">
+                  <th className="px-3 py-2 font-normal">이름</th>
+                  <th className="px-3 py-2 font-normal">프로그램 · 유입</th>
+                  <th className="px-3 py-2 font-normal">마지막 기록</th>
+                  <th className="px-3 py-2 font-normal whitespace-nowrap">다음 조치</th>
+                  <th className="px-3 py-2 font-normal whitespace-nowrap">문의일</th>
+                </tr>
+              </thead>
+              <tbody>
+                {isLoading ? (
+                  <tr>
+                    <td colSpan={5} className="px-3 py-10 text-center text-body text-muted">
+                      불러오는 중...
+                    </td>
+                  </tr>
+                ) : items.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="px-3 py-10 text-center text-body text-muted">
+                      {search ? "검색 결과가 없습니다." : EMPTY_TEXT[tab]}
+                    </td>
+                  </tr>
+                ) : (
+                  items.map((item) => {
+                    const elapsed = diffDays(item.inquired_at, today);
+                    return (
+                      <tr
+                        key={item.id}
+                        tabIndex={0}
+                        aria-selected={selected?.id === item.id}
+                        onClick={() => setSelected(item)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setSelected(item);
+                          }
+                        }}
+                        className={cn(
+                          "border-b border-rule last:border-b-0 cursor-pointer transition-colors duration-200 align-top",
+                          selected?.id === item.id ? "bg-stone" : "hover:bg-stone"
+                        )}
+                      >
+                        <td className="px-3 py-2.5">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-body font-medium text-ink whitespace-nowrap">
+                              {displayName(item.name)}
+                            </span>
+                            <Badge variant={STATUS_BADGE_VARIANT[item.status]} size="sm">
+                              {stateLabel(item.status, item.outcome)}
+                            </Badge>
+                          </div>
+                          <p className="text-caption text-muted">
+                            {item.grade || "학년 미확인"} ·{" "}
+                            {INTAKE_CHANNEL_LABELS[item.intake_channel]}
+                          </p>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <p className="text-body text-ink whitespace-nowrap">
+                            {programLabel(item.program, item.season_year)}
+                          </p>
+                          <p className="text-caption text-muted whitespace-nowrap">
+                            {item.inflow ? INFLOW_LABELS[item.inflow] : "유입 미확인"}
+                          </p>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          {item.last_log ? (
+                            <>
+                              <p className="text-body text-ink line-clamp-2">
+                                {item.last_log.content}
+                              </p>
+                              <p className="text-caption text-muted">
+                                {shortDate(toKSTDate(item.last_log.created_at))}
+                              </p>
+                            </>
+                          ) : (
+                            <p className="text-body text-muted line-clamp-2">
+                              {item.message || "기록 없음"}
+                            </p>
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5 text-body whitespace-nowrap">
+                          <NextAction item={item} today={today} />
+                        </td>
+                        <td className="px-3 py-2.5 whitespace-nowrap">
+                          <p className="text-body text-ink">{shortDate(item.inquired_at)}</p>
+                          {item.status !== "done" && (
+                            <p className="text-caption text-muted">
+                              {elapsed <= 0 ? "오늘" : `${elapsed}일째`}
+                            </p>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {totalPages > 1 && (
+            <div className="mt-4">
+              <Pagination currentPage={page} totalPages={totalPages} onPageChange={setPage} />
+            </div>
+          )}
         </div>
 
-        {isLoading ? (
-          <div className="px-4 py-12 text-center text-muted">로딩 중...</div>
-        ) : consultations.length === 0 ? (
-          <div className="px-4 py-12 text-center text-muted">
-            상담 신청이 없습니다.
+        {selected && (
+          <div className="xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto">
+            <ConsultationDetailPanel
+              consultation={selected}
+              canManage={canAccessAdmin}
+              onChanged={handleChanged}
+              onDeleted={handleDeleted}
+              onClose={() => setSelected(null)}
+              onOpenOther={handleOpenOther}
+            />
           </div>
-        ) : (
-          consultations.map((c) => (
-            <div key={c.id} className="border-b border-rule last:border-b-0">
-              <div className="grid grid-cols-[minmax(150px,1fr)_96px_88px_64px_72px_88px_120px_80px_44px] items-center gap-4 px-4 py-3 min-w-[960px]">
-                {/* 이름 + 연락처 + 확장 토글 */}
-                <button
-                  onClick={() =>
-                    setExpandedId(expandedId === c.id ? null : c.id)
-                  }
-                  className="flex items-center gap-2 text-left"
-                >
-                  <Phone className="h-4 w-4 text-muted shrink-0" />
-                  <div>
-                    <p className="text-body font-medium text-ink">{c.name}</p>
-                    <p className="text-caption text-muted">{formatPhoneDisplay(c.phone)}</p>
-                    {(c.school || c.grade) && (
-                      <p className="text-caption text-muted">
-                        {[c.school, c.grade].filter(Boolean).join(" ")}
-                      </p>
-                    )}
-                  </div>
-                  {(c.message || c.source !== "homepage") && (
-                    expandedId === c.id ? (
-                      <ChevronUp className="ml-auto h-4 w-4 text-muted" />
-                    ) : (
-                      <ChevronDown className="ml-auto h-4 w-4 text-muted" />
-                    )
-                  )}
-                </button>
-
-                {/* 유입 */}
-                {c.source === "homepage" ? (
-                  <span className="text-caption text-muted">홈페이지</span>
-                ) : (
-                  <span>
-                    <Badge variant="warning">{sourceLabel(c.source)}</Badge>
-                  </span>
-                )}
-
-                {/* 유형 */}
-                <span className="text-body text-ink">
-                  {CONSULT_TYPE_LABELS[c.consult_type] || c.consult_type}
-                </span>
-
-                {/* 상태 */}
-                <Badge variant={STATUS_BADGE_VARIANT[c.status]}>
-                  {STATUS_LABELS[c.status]}
-                </Badge>
-
-                {/* 날짜 */}
-                <span className="text-caption text-muted">
-                  {formatDistanceToNow(c.created_at)}
-                </span>
-
-                {/* 상태 변경 드롭다운 */}
-                <select
-                  value={c.status}
-                  onChange={(e) =>
-                    handleStatusChange(
-                      c.id,
-                      e.target.value as ConsultationStatusType
-                    )
-                  }
-                  className="border border-rule px-2 py-1 text-caption focus:border-navy focus:outline-none"
-                >
-                  <option value="new">신규</option>
-                  <option value="contacted">연락함</option>
-                  <option value="done">완료</option>
-                </select>
-
-                {/* 대상 리드 판정 (통화 후 체크) */}
-                <select
-                  aria-label="대상 리드 판정"
-                  value={targetValue(c)}
-                  disabled={savingIds.has(c.id)}
-                  onChange={(e) => handleTargetChange(c.id, e.target.value)}
-                  className="border border-rule px-2 py-1 text-caption focus:border-navy focus:outline-none cursor-pointer disabled:cursor-wait disabled:opacity-50"
-                >
-                  {TARGET_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
-
-                {/* 등록 여부 */}
-                <select
-                  aria-label="등록 여부"
-                  value={enrolledValue(c)}
-                  disabled={savingIds.has(c.id)}
-                  onChange={(e) => handleEnrolledChange(c.id, e.target.value)}
-                  className="border border-rule px-2 py-1 text-caption focus:border-navy focus:outline-none cursor-pointer disabled:cursor-wait disabled:opacity-50"
-                >
-                  {ENROLLED_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
-
-                {/* 삭제 */}
-                <button
-                  onClick={() => setDeleteTargetId(c.id)}
-                  className="flex items-center justify-center text-muted hover:text-red-500 cursor-pointer transition-colors duration-200"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
-
-              {/* 문의 내용 + 광고 유입 상세 확장 */}
-              {expandedId === c.id && (c.message || c.source !== "homepage") && (
-                <div className="border-t border-rule bg-stone px-6 py-4 space-y-3">
-                  {c.message && (
-                    <div>
-                      <p className="text-caption font-medium text-muted mb-1">문의 내용</p>
-                      <p className="whitespace-pre-wrap text-body text-ink">
-                        {c.message}
-                      </p>
-                    </div>
-                  )}
-                  {c.source !== "homepage" && (
-                    <div>
-                      <p className="text-caption font-medium text-muted mb-1.5">유입 상세</p>
-                      <dl className="grid grid-cols-[88px_1fr] gap-x-3 gap-y-1">
-                        {utmEntries(c.utm).map((e) => (
-                          <Fragment key={e.label}>
-                            <dt className="text-caption text-muted">{e.label}</dt>
-                            <dd className="text-caption text-ink break-all">{e.value}</dd>
-                          </Fragment>
-                        ))}
-                        <dt className="text-caption text-muted">마케팅 수신</dt>
-                        <dd className="text-caption text-ink">
-                          {c.marketing_consent ? "동의" : "미동의"}
-                        </dd>
-                      </dl>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          ))
         )}
       </div>
 
-      {/* 페이지네이션 */}
-      {totalPages > 1 && (
-        <Pagination currentPage={page} totalPages={totalPages} onPageChange={setPage} variant="simple" />
-      )}
-      <ConfirmModal
-        isOpen={!!deleteTargetId}
-        onClose={() => setDeleteTargetId(null)}
-        onConfirm={handleDelete}
-        title="상담 신청 삭제"
-        description="이 상담 신청을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다."
-        confirmText="삭제"
-        variant="danger"
-        isLoading={isDeleting}
+      <ConsultationIntakeModal
+        isOpen={isIntakeOpen}
+        canManage={canAccessAdmin}
+        onClose={() => setIsIntakeOpen(false)}
+        onCreated={handleCreated}
       />
     </div>
   );

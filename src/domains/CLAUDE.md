@@ -25,7 +25,7 @@ service.ts    → 비즈니스 로직
 | user | UserProfile, UserRole, UserStatus | 인증/권한 중심 |
 | notice | Notice, NoticeCategory, NoticeVisibility | is_pinned, is_published, visibility(public/members_only) |
 | question | Question, Answer | pending→answered |
-| consultation | Consultation | 외부 상담 신청 (new→contacted→done). 결과 칸 is_target·exclude_reason·enrolled는 `changeConsultationOutcome`(부분 업데이트 + 감사 로그) |
+| consultation | Consultation, ConsultationLog | 외부 상담 신청 (new→contacted→done). 수동 접수 `createManualConsultation`, 기록 `addConsultationLog`(RPC), 종료 `closeConsultation`(outcome→enrolled·is_target 동기화는 service 한 곳), 대상 판정 `changeConsultationOutcome`. 변경 액션은 감사 로그 |
 | counseling | CounselingRecord | 내부 상담 기록 (**Consultation과 별개**) |
 | blog | BlogPost | slug 기반 라우팅 |
 | meal | MealPeriod, MealApplication | weekday/date 선택 |

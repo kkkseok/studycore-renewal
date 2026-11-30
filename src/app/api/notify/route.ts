@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, createAdminClient } from "@/lib/supabase/server";
-import { hasAdminAccess } from "@/lib/constants";
+import { hasAdminAccess, isStaffRole } from "@/lib/constants";
 
 /**
  * 알림 발송 API Route (서버사이드)
@@ -10,13 +10,13 @@ import { hasAdminAccess } from "@/lib/constants";
  *
  * 권한 매트릭스
  * - question: 인증된 사용자(학생/스태프). 본인 작성 질문만 알림 발송 가능.
- * - answer:  admin/mentor만.
+ * - answer:  스태프(조교 포함). 수신자·본문은 서버가 질문에서 다시 계산한다.
  * - notice:  admin/mentor만.
  * - custom:  admin/mentor만. recipients/message는 서버에서 한도(개수·길이) 검증.
  */
 
 const VALID_TYPES = new Set(["question", "answer", "notice", "custom"]);
-const ADMIN_ONLY_TYPES = new Set(["answer", "notice", "custom"]);
+const ADMIN_ONLY_TYPES = new Set(["notice", "custom"]);
 const MAX_CUSTOM_RECIPIENTS = 500;
 const MAX_CUSTOM_MESSAGE_LENGTH = 1000;
 
@@ -70,6 +70,14 @@ export async function POST(request: NextRequest) {
     if (ADMIN_ONLY_TYPES.has(type) && !hasAdminAccess(userRole)) {
       return NextResponse.json(
         { success: false, error: "관리자 권한이 필요합니다." },
+        { status: 403 }
+      );
+    }
+
+    // 답변 알림은 답변 권한이 있는 스태프 전체(조교 포함)
+    if (type === "answer" && !isStaffRole(userRole)) {
+      return NextResponse.json(
+        { success: false, error: "스태프 권한이 필요합니다." },
         { status: 403 }
       );
     }
@@ -141,7 +149,7 @@ export async function POST(request: NextRequest) {
       edgeFunctionBody = {
         questionId,
         studentId: q.author_id,
-        mentorName: profile?.name || "멘토",
+        mentorName: profile?.name || "스터디코어",
         questionTitle: q.title,
       };
     } else if (type === "notice") {

@@ -7,6 +7,7 @@ import { AdminHeader } from "@/components/admin/AdminHeader";
 import { AdminErrorBoundary } from "@/components/common/ErrorBoundary";
 import { useUserStore } from "@/stores/useUserStore";
 import { usePathname } from "next/navigation";
+import { ASSISTANT_ROUTES } from "@/lib/constants";
 
 export default function AdminLayout({
   children,
@@ -17,9 +18,11 @@ export default function AdminLayout({
   const pathname = usePathname();
   const { isAuthenticated, canAccessAdmin, isStaff, isLoading } = useUserStore();
 
-  // /admin/guide는 assistant도 접근 가능 (isStaffRole)
-  const isGuideRoute = pathname.startsWith("/admin/guide");
-  const hasAccess = isGuideRoute ? isStaff : canAccessAdmin;
+  // 조교 허용 라우트(매뉴얼·상담)는 스태프 전체, 그 외는 어드민 권한
+  const isAssistantRoute = ASSISTANT_ROUTES.some((route) =>
+    pathname.startsWith(route)
+  );
+  const hasAccess = isAssistantRoute ? isStaff : canAccessAdmin;
 
   useEffect(() => {
     if (isLoading) return;

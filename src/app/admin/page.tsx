@@ -89,7 +89,7 @@ export default function AdminDashboardPage() {
         setRecentConsultations(
           (consultations || []).map((c) => ({
             id: c.id,
-            title: c.name,
+            title: c.name || "이름 미상",
             subtitle: formatPhoneDisplay(c.phone),
             date: c.created_at,
             status: c.status,

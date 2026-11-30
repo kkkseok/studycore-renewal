@@ -96,7 +96,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (!["assistant", "mentor", "admin"].includes(role)) {
+    if (!["assistant", "admin"].includes(role)) {
       return NextResponse.json(
         { error: "잘못된 역할입니다." },
         { status: 400 }
