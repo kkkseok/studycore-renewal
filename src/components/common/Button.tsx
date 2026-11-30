@@ -33,7 +33,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     ref
   ) => {
     const baseStyles =
-      "inline-flex items-center justify-center font-bold tracking-cta border-[1.5px] transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed";
+      "inline-flex items-center justify-center font-bold tracking-cta border-[1.5px] transition-all duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed";
 
     const variants = {
       primary:

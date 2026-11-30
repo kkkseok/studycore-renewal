@@ -1203,7 +1203,7 @@ export function ConsultationDetailPanel({
             <button
               type="button"
               onClick={() => setConfirmDelete(true)}
-              className="flex items-center gap-1.5 text-caption text-muted hover:text-red-500 transition-colors duration-200 cursor-pointer"
+              className="flex items-center gap-1.5 text-caption text-muted hover:text-[var(--color-status-error)] transition-colors duration-200 cursor-pointer"
             >
               <Trash2 className="h-3.5 w-3.5" />이 문의 삭제
             </button>
