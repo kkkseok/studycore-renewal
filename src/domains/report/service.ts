@@ -87,7 +87,10 @@ export async function applyRosterUpload(
 ): Promise<ReportActionResult> {
   try {
     const { dataset: current, corrections } = await loadReportDataset(supabase);
-    const { dataset, report } = applyRosterToDataset(current, roster);
+    // 생년월일·주소는 어느 화면에도 쓰지 않으므로 저장하지 않는다(2026-12-01 원장 결정, 개인정보 최소 수집).
+    // 명부 엑셀 양식(13열)은 그대로 받고 이 값만 버린다. calc/roster.ts는 대시보드와 같게 둔다(동일성 검증).
+    const minimized = roster.map((r) => ({ ...r, profile: { ...r.profile, birth: null, addr1: null, addr2: null } }));
+    const { dataset, report } = applyRosterToDataset(current, minimized);
     assignPhones(dataset.students);
     dataset.classAverages = computeClassAverages(dataset, correctionGetter(corrections));
     await reportRepo.saveReportDataset(supabase, dataset);
@@ -712,6 +715,58 @@ export async function prepareReportSends(
       logText: p.message.logText,
     }));
   return { jobs, alreadySent, inProgress: inProgress + unused.length, noPhone };
+}
+
+// ── 보유 기간 정리 (마지막 출결 후 1년, 2026-12-01 원장 결정) ───────────────
+
+export interface ExpiredReportStudent {
+  key: string;
+  name: string;
+  seat: string | number | null;
+  /** 마지막 출결일 "YYYY-MM-DD" */
+  lastDate: string;
+}
+
+/** 서울 날짜 "YYYY-MM-DD" */
+export function kstToday(now = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(now);
+}
+
+/**
+ * 마지막 출결일이 1년보다 오래된 학생. 출결 기록이 한 번도 없는 학생(명부에만 있는 학생)은 여기서 고르지 않는다 —
+ * 마지막 출결일이 없어 기준을 세울 수 없고, 명부를 올릴 때마다 다시 들어오기 때문이다.
+ */
+export function findExpiredReportStudents(
+  students: Pick<ReportStudent, "key" | "name" | "seat" | "months">[],
+  today: string
+): ExpiredReportStudent[] {
+  const cutoff = `${Number(today.slice(0, 4)) - 1}${today.slice(4)}`; // 1년 전 같은 날
+  const out: ExpiredReportStudent[] = [];
+  students.forEach((s) => {
+    let last = "";
+    Object.values(s.months).forEach((m) =>
+      Object.keys(m.days ?? {}).forEach((d) => {
+        if (d > last) last = d;
+      })
+    );
+    if (last && last < cutoff) out.push({ key: s.key || s.name, name: s.name, seat: s.seat, lastDate: last });
+  });
+  return out.sort((a, b) => a.lastDate.localeCompare(b.lastDate));
+}
+
+/**
+ * 서버 전용(service_role): 원장이 고른 학생 중 실제로 기간이 지난 학생만 지운다(화면 목록을 믿지 않고 다시 계산).
+ * 지운 수와, 기간이 안 돼서 건너뛴 수를 돌려준다.
+ */
+export async function purgeExpiredReportStudents(
+  admin: SupabaseClient,
+  requestedKeys: string[]
+): Promise<{ deleted: number; skipped: number }> {
+  const students = await reportRepo.getReportStudents(admin);
+  const expired = new Set(findExpiredReportStudents(students, kstToday()).map((s) => s.key));
+  const keys = [...new Set(requestedKeys)].filter((k) => expired.has(k));
+  await reportRepo.deleteReportStudents(admin, keys);
+  return { deleted: keys.length, skipped: requestedKeys.length - keys.length };
 }
 
 /** 시험 발송 링크 유효 기간 */

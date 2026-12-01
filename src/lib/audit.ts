@@ -49,6 +49,7 @@ export const AUDIT_ACTIONS = {
   REPORT_UNLINK: "report.unlink",
   REPORT_SEND: "report.send",
   REPORT_TEST_SEND: "report.test_send",
+  REPORT_PURGE: "report.purge",
   REPORT_LINK_REVOKE: "report.link_revoke",
 } as const;
 

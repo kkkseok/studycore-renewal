@@ -9,6 +9,7 @@ import { CheckoutFlagList } from "@/components/admin/reports/CheckoutFlagList";
 import { ReportSendCard } from "@/components/admin/reports/ReportSendCard";
 import { AccountLinkCard } from "@/components/admin/reports/AccountLinkCard";
 import { MonthlyStudentsChart } from "@/components/admin/reports/MonthlyStudentsChart";
+import { RetentionNotice } from "@/components/admin/reports/RetentionNotice";
 import { createBrowserClient } from "@/lib/supabase/client";
 import { logger } from "@/lib/logger";
 import { collectCheckoutFlags, loadReportDataset } from "@/domains/report/service";
@@ -140,6 +141,7 @@ export default function AdminReportsPage() {
           <AttendanceUploadCard dataset={dataset} onSaved={() => void load()} />
           <RosterUploadCard dataset={dataset} onSaved={() => void load()} />
         </div>
+        <RetentionNotice dataset={dataset} onDone={() => void load()} />
       </div>
 
       <div role="tabpanel" id="panel-checkout" aria-labelledby="tab-checkout" hidden={tab !== "checkout"}>

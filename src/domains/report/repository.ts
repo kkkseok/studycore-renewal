@@ -416,6 +416,25 @@ export async function recordReportLinkOpen(supabase: SupabaseClient, link: Repor
   if (error) throw new Error(`열람 기록 실패: ${error.message}`);
 }
 
+/**
+ * 리포트 학생 기록 삭제(보유 기간 정리). 보정·발송 기록·링크 → 학생 순으로 지운다. 서버(service_role) 전용.
+ * 한 번에 100명씩. 중간에 실패하면 throw — 다시 누르면 남은 것부터 이어서 지워진다.
+ */
+export async function deleteReportStudents(supabase: SupabaseClient, keys: string[]): Promise<void> {
+  for (let i = 0; i < keys.length; i += 100) {
+    const chunk = keys.slice(i, i + 100);
+    for (const [table, column] of [
+      ["rpt_corrections", "student_key"],
+      ["report_sends", "student_key"],
+      ["report_links", "student_key"],
+      ["rpt_students", "key"],
+    ] as const) {
+      const { error } = await supabase.from(table).delete().in(column, chunk);
+      if (error) throw new Error(`${table} 삭제 실패: ${error.message}`);
+    }
+  }
+}
+
 /** 보정값: "학생키|날짜" → 보정 */
 export async function getReportCorrections(
   supabase: SupabaseClient

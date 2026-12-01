@@ -61,7 +61,7 @@ export function RosterUploadCard({
     <section className="border border-rule bg-white p-4">
       <h2 className="text-subhead font-bold text-ink">학생 명부</h2>
       <p className="mt-1 text-caption text-muted">
-        이름·연락처·보호자 연락처·상태·좌석·성별·생년월일·학년·학교… 순서의 명부 엑셀. 리포트 발송 번호와 학교·학년이 이 명부 기준으로 바뀝니다.
+        이름·연락처·보호자 연락처·상태·좌석·성별·생년월일·학년·학교… 순서의 명부 엑셀. 리포트 발송 번호와 학교·학년이 이 명부 기준으로 바뀝니다. 생년월일·주소는 쓰지 않아 저장하지 않습니다.
       </p>
       <p className="mt-2 text-body text-ink">
         지금 명부: 연락처 있는 학생{" "}
