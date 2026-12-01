@@ -76,9 +76,12 @@ export async function middleware(request: NextRequest) {
   // 보호된 라우트 접근 시 로그인 확인
   if (isProtectedRoute || isAdminRoute) {
     if (!user) {
+      // 돌아갈 주소에 쿼리까지 담는다(예: /admin/reports?tab=send). 원래 쿼리는 로그인 주소에 남기지 않는다.
+      // 로그인 화면·OAuth 콜백이 sanitizeRedirectPath로 같은 출처 경로만 허용한다
       const url = request.nextUrl.clone();
       url.pathname = ROUTES.LOGIN;
-      url.searchParams.set("redirect", pathname);
+      url.search = "";
+      url.searchParams.set("redirect", `${pathname}${request.nextUrl.search}`);
       return NextResponse.redirect(url);
     }
 
