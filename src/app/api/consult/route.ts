@@ -63,7 +63,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const formData: ConsultationFormInput = validationResult.data;
+    // 홈페이지 폼 전용 API: 유입 경로는 항상 homepage.
+    // 요청 본문의 source를 믿으면 랜딩 slug를 넣어 신청자 안내 문자를 아무 번호로 보내게 할 수 있다
+    const formData: ConsultationFormInput = {
+      ...validationResult.data,
+      source: "homepage",
+      utm: null,
+    };
 
     // 3. Supabase Admin 클라이언트 (RLS 우회 — 비로그인 상담 신청 허용)
     const supabase = await createAdminClient();

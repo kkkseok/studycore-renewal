@@ -12,8 +12,18 @@ export function sanitizeRedirectPath(
 ): string {
   if (!input) return fallback;
   if (!input.startsWith("/")) return fallback;
-  if (/^\/\/|^\/\\|https?:|javascript:|data:/i.test(input)) return fallback;
-  return input;
+  // 브라우저는 주소의 탭·줄바꿈을 지우고 \를 /로 읽는다: "/\t/evil.com" → "//evil.com"(외부)
+  if (/[\x00-\x1f\x7f\\]/.test(input)) return fallback;
+  // 브라우저와 같은 규칙으로 해석해 같은 출처일 때만 허용
+  const base = "https://same-origin.invalid";
+  let url: URL;
+  try {
+    url = new URL(input, base);
+  } catch {
+    return fallback;
+  }
+  if (url.origin !== base) return fallback;
+  return `${url.pathname}${url.search}${url.hash}`;
 }
 
 /**

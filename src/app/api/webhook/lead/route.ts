@@ -13,7 +13,9 @@ import {
   extractFbpFbcFromCookieHeader,
   sendMetaLeadEvent,
 } from "@/lib/meta/capi";
+import { isActiveLandingSlug } from "@/domains/landing/service";
 import { checkRateLimitDB, CONSULT_RATE_LIMIT } from "@/lib/rate-limit";
+import { logger } from "@/lib/logger";
 
 /**
  * 광고 랜딩페이지 리드 수집 API (서버사이드)
@@ -125,7 +127,19 @@ export async function POST(request: NextRequest) {
 
     // 4. RLS 우회 클라이언트로 저장 (비로그인 인입 허용). 알림은 응답 후 처리(deferNotify).
     const supabase = await createAdminClient();
-    const result = await submitConsultation(supabase, validation.data, {
+
+    // 유입 경로(source)는 활성 랜딩 slug일 때만 받는다. 임의 값이 광고 집계·안내 문자 조건을 흐리지 않게.
+    // 조회 오류면 리드를 잃지 않도록 받은 값을 그대로 둔다
+    const leadInput: ConsultationFormInput = { ...validation.data };
+    if (leadInput.source && leadInput.source !== "ad") {
+      try {
+        if (!(await isActiveLandingSlug(supabase, leadInput.source))) leadInput.source = "ad";
+      } catch (e) {
+        logger.exception(e, "webhook/lead 랜딩 slug 확인 실패 — 받은 source 유지");
+      }
+    }
+
+    const result = await submitConsultation(supabase, leadInput, {
       deferNotify: true,
     });
 

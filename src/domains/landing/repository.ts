@@ -43,6 +43,22 @@ export async function getLandingById(
   return data;
 }
 
+/** 활성 랜딩 slug인지 (리드 유입 경로 검증용, 본문 HTML은 읽지 않음) */
+export async function isActiveLandingSlug(
+  supabase: SupabaseClient,
+  slug: string
+): Promise<boolean> {
+  const { data, error } = await supabase
+    .from("landing_pages")
+    .select("id")
+    .eq("slug", slug)
+    .eq("is_active", true)
+    .maybeSingle();
+
+  if (error) throw new Error(`랜딩페이지 조회 실패: ${error.message}`);
+  return data !== null;
+}
+
 /** 서빙용 — 활성(is_active=true) slug만 조회 */
 export async function getLandingBySlug(
   supabase: SupabaseClient,

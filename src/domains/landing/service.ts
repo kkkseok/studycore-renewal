@@ -61,6 +61,14 @@ export async function getLandingForServe(
   return landingRepo.getLandingBySlug(supabase, slug);
 }
 
+/** 리드 유입 경로로 받을 수 있는 활성 랜딩 slug인지. DB 오류는 throw */
+export async function isActiveLandingSlug(
+  supabase: SupabaseClient,
+  slug: string
+): Promise<boolean> {
+  return landingRepo.isActiveLandingSlug(supabase, slug);
+}
+
 export async function createLanding(
   supabase: SupabaseClient,
   input: CreateLandingInput
