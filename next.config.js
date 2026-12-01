@@ -120,6 +120,15 @@ const nextConfig = {
         source: "/:path*",
         headers: securityHeaders,
       },
+      // 학습 리포트 개인 링크: 검색 제외, 다른 사이트로 주소(토큰)를 넘기지 않음, 캐시 금지
+      {
+        source: "/report/:token",
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+          { key: "Cache-Control", value: "private, no-store" },
+        ],
+      },
     ];
   },
   // Production 배포의 *.vercel.app 주소(구 Vercel 계정 프로젝트 포함)는 정본 도메인으로 보낸다.

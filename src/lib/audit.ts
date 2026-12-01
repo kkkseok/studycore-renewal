@@ -47,6 +47,8 @@ export const AUDIT_ACTIONS = {
   REPORT_CORRECTION_DELETE: "report.correction_delete",
   REPORT_LINK: "report.link",
   REPORT_UNLINK: "report.unlink",
+  REPORT_SEND: "report.send",
+  REPORT_LINK_REVOKE: "report.link_revoke",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];

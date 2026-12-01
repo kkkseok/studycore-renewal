@@ -4,7 +4,7 @@
  * 함수 입구(verify_jwt=true)는 서명이 맞는 JWT면 공개 anon 키도 통과시킨다.
  * anon 키는 브라우저 코드에 들어 있으므로, 그대로 두면 누구나 학원 번호로 문자를 보낼 수 있다.
  * 서명은 입구가 이미 검증했으므로 여기서는 JWT의 role 값만 본다.
- * 호출처: src/app/api/notify/route.ts, src/domains/consultation/service.ts (둘 다 SUPABASE_SERVICE_ROLE_KEY)
+ * 호출처: src/app/api/notify/route.ts(notify-report 포함), src/domains/consultation/service.ts (둘 다 SUPABASE_SERVICE_ROLE_KEY)
  */
 import { corsHeaders } from "./cors.ts";
 

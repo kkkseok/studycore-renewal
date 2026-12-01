@@ -72,6 +72,7 @@ e2e/                   E2E 테스트 (Playwright) — helpers, fixtures, tests/{
 | 미사용 | `REVALIDATE_SECRET` | `.env.example`·`.env.local`에 있으나 현재 코드에서 참조 없음 |
 | E2E | `.env.test`의 `TEST_{ADMIN,ASSISTANT}_{USERNAME,PASSWORD}` | 인증 E2E 실패 |
 | Edge Function (Supabase secrets, `.env.local` 아님) | `ADMIN_PHONE`, `KAKAO_CHANNEL_ID`, `SMS_API_KEY`, `SMS_API_SECRET`, `SMS_SENDER_PHONE` | 알림톡/SMS 발송용 |
+| Edge Function (Supabase secrets) | `REPORT_TEMPLATE_ID` | 월간 리포트 알림톡 템플릿 ID(Solapi 검수 승인 후 등록). 없으면 `notify-report`가 503 → 원장 화면에 실패로 표시, 아무것도 보내지 않음 |
 
 환경변수를 추가하면 `.env.example`에도 이름을 추가한다.
 
@@ -103,7 +104,7 @@ e2e/                   E2E 테스트 (Playwright) — helpers, fixtures, tests/{
 - 모든 폼: react-hook-form + zod
 - Server Component / Route Handler → `createClient()` (lib/supabase/server.ts)
 - Client Component → `createClient()` 또는 별칭 `createBrowserClient()` (lib/supabase/client.ts)
-- RLS 우회 → `createAdminClient()` (lib/supabase/server.ts)
+- RLS 우회 → `createAdminClient()` (lib/supabase/server.ts). 이 클라이언트는 요청 쿠키를 읽어서, 로그인한 사람이 부르면 그 사람의 세션 토큰이 service_role 키 대신 실린다(그 사람 권한으로 RLS 적용). 로그인 여부와 상관없이 service_role이어야 하는 곳(리포트 개인 링크·월간 발송)은 `createServiceRoleClient()`
 - 공개 색인 페이지(블로그·후기 등 목록/상세) → Server Component로 SSR. 콘텐츠를 `useEffect` 클라이언트 페치로만 렌더 금지(크롤러가 빈 HTML 수신). 인터랙션은 하위 클라이언트 아일랜드로 분리, 필터·페이지네이션은 URL `searchParams` 기반
 - 권한 검사 → middleware.ts
 - 클릭 가능 요소 → `cursor-pointer` 필수
@@ -185,7 +186,9 @@ e2e/                   E2E 테스트 (Playwright) — helpers, fixtures, tests/{
 재원생 질문 → /api/notify → notify-question   → 활성 원장(admin) 알림톡
 스태프 답변 → /api/notify → notify-answer       → 재원생 알림톡 (active만. 승인 템플릿 변수명이 `멘토이름`이라 코드의 mentorName은 유지)
 공지 발행 → /api/notify → send-kakao-alimtalk → 재원생/학부모
+월간 리포트 → /api/notify(type report, 월만) → notify-report → 그 달 출결 학생의 보호자·학생(명부 번호) 알림톡(실패 시 LMS)
 ```
+- 월간 리포트: 서버가 받는 사람마다 개인 링크(`/report/[token]`, 토큰은 sha256만 `report_links`에 저장, 60일)를 만들고 `report_sends`(학생·월·받는 사람 UNIQUE)로 선점한 뒤 Edge Function에 넘긴다. Edge Function은 응답 뒤에 이어서 보내며(`EdgeRuntime.waitUntil`) 한 건마다 `report_sends.status`를 갱신한다. 이미 보낸 건은 다시 보내지 않고 실패한 건만 새 링크로 다시 보낸다(이전 링크 폐기). 링크 토큰은 `notification_logs`·함수 로그에 남기지 않는다
 - 신청자 안내: 알림톡 템플릿(`lead-guides.ts`의 `alimtalk`)이 있으면 알림톡을 먼저 보내고 요청이 실패하면 LMS, 없으면 LMS. 알림톡 본문·버튼은 Solapi에 등록된 승인 템플릿이 정하므로 바꾸려면 재검수가 필요하다. `consultations.source`가 `supabase/functions/_shared/lead-guides.ts`의 키(랜딩 slug)일 때만 발송. 같은 번호·같은 안내는 30일 안에 재발송하지 않음(`notification_logs.metadata.guide`). 본문은 LMS 한도 2,000바이트(한글 2바이트) 이하. 문구를 바꾸면 Edge Function을 다시 배포해야 반영된다
 - 알림톡이 실패하면 `_shared/alimtalk.ts`가 같은 수신자에게 SMS로 한 번 더 보낸다. Solapi는 인증 서명(salt·signature) 재사용을 `DuplicatedSignature`로 거부하므로 Solapi 요청마다 `getAuthHeaders()`를 새로 호출한다
 - Solapi v3 API 키는 허용 IP 지정이 필수(`0.0.0.0/0` 불가). Edge Function은 고정 IP가 없어 키의 허용 IP를 "클라우드 공급사 → AWS 서울(ap-northeast-2)"로 둔다. 발송 로그(`notification_logs`)에 `[403] 허용되지 않은 IP`가 보이면 이 설정이나 함수 실행 지역을 확인

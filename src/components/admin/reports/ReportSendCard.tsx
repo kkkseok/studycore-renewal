@@ -1,0 +1,278 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AdminSearchInput, AdminSelect, AdminToolbar, ToolbarCount } from "@/components/admin/AdminList";
+import { ConfirmModal } from "@/components/admin/ConfirmModal";
+import { Button } from "@/components/common/Button";
+import { useToast } from "@/components/common/Toast";
+import { createBrowserClient } from "@/lib/supabase/client";
+import { logger } from "@/lib/logger";
+import {
+  getReportSendRecords,
+  reportRecipients,
+  revokeReportLink,
+  type ReportRecipient,
+} from "@/domains/report/service";
+import type { ReportAudience, ReportDataset, ReportSendRecord } from "@/domains/report/model";
+import { ymLabel } from "./ExcelPicker";
+
+const POLL_MS = 3000;
+const MAX_POLLS = 100; // 약 5분
+
+type CellState =
+  | { kind: "skip"; text: string }
+  | { kind: "todo" }
+  | { kind: "pending" }
+  | { kind: "failed"; error: string }
+  | { kind: "sent"; record: ReportSendRecord };
+
+function cellState(r: ReportRecipient, rec: ReportSendRecord | undefined): CellState {
+  if (!r.phone) return { kind: "skip", text: r.skip === "same-as-guardian" ? "보호자와 같은 번호" : "번호 없음" };
+  if (!rec) return { kind: "todo" };
+  if (rec.status === "pending") return { kind: "pending" };
+  if (rec.status === "failed") return { kind: "failed", error: rec.error ?? "발송 실패" };
+  return { kind: "sent", record: rec };
+}
+
+/**
+ * 월간 리포트 알림톡 발송 (Phase 15 단계 4)
+ * 화면의 목록은 미리보기다. 실제 대상·번호·본문은 서버(/api/notify type "report")가 다시 계산한다.
+ */
+export function ReportSendCard({ dataset }: { dataset: ReportDataset }) {
+  const { toast } = useToast();
+  const months = useMemo(() => dataset.months.slice().reverse(), [dataset.months]);
+  const [month, setMonth] = useState(months[0] ?? "");
+  const [records, setRecords] = useState<ReportSendRecord[] | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [term, setTerm] = useState("");
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [revoking, setRevoking] = useState<{ linkId: string; label: string } | null>(null);
+  const [polls, setPolls] = useState(0);
+
+  const load = useCallback(async () => {
+    if (!month) return;
+    try {
+      setRecords(await getReportSendRecords(createBrowserClient(), month));
+      setLoadError(false);
+    } catch (e) {
+      logger.exception(e, "admin/reports 발송 기록 조회 실패");
+      setLoadError(true);
+    }
+  }, [month]);
+
+  useEffect(() => {
+    setRecords(null); // 월이 바뀌면 이전 월 기록을 지운다
+    setPolls(0);
+    void load();
+  }, [load]);
+
+  // 보내는 중인 건이 있으면 몇 초마다 다시 읽는다 (발송은 서버에서 응답 뒤에 이어진다)
+  const hasPending = !!records?.some((r) => r.status === "pending");
+  useEffect(() => {
+    if (!hasPending || polls >= MAX_POLLS) return;
+    const t = setTimeout(() => {
+      setPolls((n) => n + 1);
+      void load();
+    }, POLL_MS);
+    return () => clearTimeout(t);
+  }, [hasPending, polls, load]);
+
+  const byTarget = useMemo(
+    () => new Map((records ?? []).map((r) => [`${r.studentKey}|${r.audience}`, r])),
+    [records]
+  );
+
+  const rows = useMemo(
+    () =>
+      dataset.students
+        .filter((s) => s.months[month])
+        .map((s) => ({ key: s.key || s.name, name: s.name, seat: s.seat, recipients: reportRecipients(s) }))
+        .sort((a, b) => a.name.localeCompare(b.name, "ko")),
+    [dataset.students, month]
+  );
+
+  const counts = useMemo(() => {
+    const c = { todo: 0, sent: 0, failed: 0, pending: 0, skip: 0 };
+    rows.forEach((row) =>
+      row.recipients.forEach((r) => {
+        const st = cellState(r, byTarget.get(`${row.key}|${r.audience}`));
+        if (st.kind === "skip") {
+          if (r.skip === "no-phone") c.skip++;
+        } else c[st.kind]++;
+      })
+    );
+    return c;
+  }, [rows, byTarget]);
+  const toSend = counts.todo + counts.failed;
+
+  const visible = rows.filter((r) => !term.trim() || r.name.includes(term.trim()));
+
+  const send = async () => {
+    setConfirmOpen(false);
+    setSending(true);
+    try {
+      const res = await fetch("/api/notify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "report", month }),
+      });
+      const r = (await res.json().catch(() => ({}))) as { success?: boolean; error?: string; queued?: number };
+      if (!res.ok || !r.success) toast(r.error || "발송하지 못했습니다.", "error");
+      else if (!r.queued) toast("보낼 대상이 없습니다. 이미 보냈거나 보내는 중입니다.", "info");
+      else toast(`${r.queued}건 발송을 시작했습니다. 결과가 아래에 차례로 표시됩니다.`, "success");
+    } catch (e) {
+      logger.exception(e, "리포트 발송 요청 실패");
+      toast("발송 요청을 보내지 못했습니다.", "error");
+    } finally {
+      setSending(false);
+      setPolls(0);
+      void load();
+    }
+  };
+
+  const revoke = async () => {
+    if (!revoking) return;
+    const r = await revokeReportLink(createBrowserClient(), revoking.linkId);
+    setRevoking(null);
+    if (!r.success) toast(r.error, "error");
+    else toast("링크를 폐기했습니다. 그 링크로는 더 이상 열리지 않습니다.", "success");
+    void load();
+  };
+
+  const audienceLabel = (a: ReportAudience) => (a === "guardian" ? "보호자" : "학생");
+
+  const renderCell = (rowName: string, r: ReportRecipient, st: CellState) => {
+    switch (st.kind) {
+      case "skip":
+        return <span className="text-caption text-muted">{st.text}</span>;
+      case "todo":
+        return <span className="text-caption text-ink">보낼 예정</span>;
+      case "pending":
+        return <span className="text-caption text-[var(--color-status-info)]">보내는 중…</span>;
+      case "failed":
+        return (
+          <span className="text-caption text-[var(--color-status-error)]" title={st.error}>
+            실패 · 다시 보냄
+          </span>
+        );
+      case "sent": {
+        const link = st.record.link;
+        const via = st.record.sentVia === "sms" ? "문자" : "알림톡";
+        if (link?.revokedAt) return <span className="text-caption text-muted">{via} · 링크 폐기함</span>;
+        if (link && Date.parse(link.expiresAt) <= Date.now())
+          return <span className="text-caption text-muted">{via} · 기간 지남</span>;
+        return (
+          <span className="inline-flex flex-wrap items-center gap-x-2 text-caption text-teal-dark">
+            {via} · {link && link.openCount > 0 ? `열람 ${link.openCount}회` : "안 열어 봄"}
+            {st.record.linkId && (
+              <button
+                type="button"
+                onClick={() =>
+                  setRevoking({ linkId: st.record.linkId!, label: `${rowName} ${audienceLabel(r.audience)}` })
+                }
+                className="text-muted underline hover:text-ink transition-colors duration-200 cursor-pointer"
+              >
+                폐기
+              </button>
+            )}
+          </span>
+        );
+      }
+    }
+  };
+
+  if (!months.length) return null;
+
+  return (
+    <section>
+      <h2 className="mb-1 text-subhead font-bold text-ink">리포트 알림톡 발송</h2>
+      <p className="mb-3 text-caption text-muted">
+        그 달 출결이 있는 학생의 보호자·학생 번호(명부 기준)로 개인 링크를 보냅니다. 이미 보낸 사람에게는 다시
+        보내지 않고, 실패한 건만 다시 보냅니다. 링크는 보낸 날부터 60일 동안 열립니다.
+      </p>
+      <AdminToolbar
+        actions={
+          <Button size="sm" onClick={() => setConfirmOpen(true)} disabled={sending || toSend === 0 || !records}>
+            {sending ? "보내는 중…" : `${toSend}건 보내기`}
+          </Button>
+        }
+      >
+        <AdminSelect value={month} onChange={(e) => setMonth(e.target.value)} aria-label="발송 월">
+          {months.map((m) => (
+            <option key={m} value={m}>
+              {ymLabel(m)}
+            </option>
+          ))}
+        </AdminSelect>
+        <ToolbarCount>
+          학생 {rows.length}명 · 보낼 {counts.todo}건 · 보냄 {counts.sent}건
+          {counts.failed > 0 && ` · 실패 ${counts.failed}건`}
+          {counts.pending > 0 && ` · 보내는 중 ${counts.pending}건`}
+          {counts.skip > 0 && ` · 번호 없음 ${counts.skip}건`}
+        </ToolbarCount>
+        <AdminSearchInput value={term} onChange={setTerm} placeholder="학생 이름" />
+      </AdminToolbar>
+
+      {loadError ? (
+        <div className="border border-rule bg-white px-3 py-8 text-center">
+          <p className="text-body text-ink">발송 기록을 불러오지 못했습니다.</p>
+          <div className="mt-3">
+            <Button size="sm" variant="ghost" onClick={() => void load()}>
+              다시 시도
+            </Button>
+          </div>
+        </div>
+      ) : !records ? (
+        <p className="border border-rule bg-white px-3 py-8 text-center text-body text-muted">불러오는 중…</p>
+      ) : visible.length === 0 ? (
+        <p className="border border-rule bg-white px-3 py-8 text-center text-body text-muted">해당하는 학생이 없습니다.</p>
+      ) : (
+        <div className="max-h-96 overflow-y-auto border border-rule bg-white">
+          <table className="w-full text-left">
+            <thead className="sticky top-0 bg-stone">
+              <tr className="border-b border-rule text-caption text-muted">
+                <th scope="col" className="px-3 py-2 font-medium">학생</th>
+                <th scope="col" className="px-3 py-2 font-medium">보호자</th>
+                <th scope="col" className="px-3 py-2 font-medium">학생 번호</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((row) => (
+                <tr key={row.key} className="border-b border-rule last:border-b-0">
+                  <td className="px-3 py-2 text-body text-ink">
+                    {row.name}
+                    {row.key.includes("#") && <span className="ml-1 text-caption text-muted">(좌석 {row.seat})</span>}
+                  </td>
+                  {row.recipients.map((r) => (
+                    <td key={r.audience} className="px-3 py-2">
+                      {renderCell(row.name, r, cellState(r, byTarget.get(`${row.key}|${r.audience}`)))}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <ConfirmModal
+        isOpen={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        onConfirm={send}
+        title={`${ymLabel(month)} 리포트를 보낼까요?`}
+        description={`${toSend}건을 알림톡으로 보냅니다(알림톡이 안 되면 문자). 보낸 뒤에는 취소할 수 없습니다.`}
+        confirmText="보내기"
+      />
+      <ConfirmModal
+        isOpen={!!revoking}
+        onClose={() => setRevoking(null)}
+        onConfirm={revoke}
+        title="링크를 폐기할까요?"
+        description={`${revoking?.label ?? ""}에게 보낸 링크가 더 이상 열리지 않습니다. 다른 받는 사람의 링크는 그대로입니다.`}
+        confirmText="폐기"
+        variant="danger"
+      />
+    </section>
+  );
+}

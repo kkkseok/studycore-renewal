@@ -7,15 +7,19 @@ import * as reportRepo from "./repository";
 import { computeClassAverages, computeMonth } from "./calc/aggregate";
 import { assignPhones, mergeDatasets } from "./calc/ingest";
 import { applyRosterToDataset, type RosterRecord } from "./calc/roster";
-import { parseEventLog } from "./calc/corrections";
+import { fmtHM, parseEventLog } from "./calc/corrections";
 import { AUDIT_ACTIONS, AUDIT_RESOURCES, createAuditLog, type AuditAction } from "@/lib/audit";
+import { logger } from "@/lib/logger";
 import type {
   ClassAverage,
   ComputedMonth,
   GetCorrection,
+  ReportAudience,
   ReportCorrection,
   ReportDataset,
   ReportLinkCandidate,
+  ReportSendJob,
+  ReportSendRecord,
   ReportStudent,
   ReportViewData,
 } from "./model";
@@ -253,17 +257,19 @@ export function computeMonthWithPrevious(
 
 const digits = (v: string | null | undefined) => (v ?? "").replace(/\D/g, "");
 
-/** 원장 화면: 계정에 연결된 학생의 리포트 데이터. 연결 전이면 null */
-export async function getMemberReport(
-  supabase: SupabaseClient,
-  profileId: string
-): Promise<ReportViewData | null> {
-  const row = await reportRepo.getReportStudentByProfileId(supabase, profileId);
-  if (!row) return null;
-  const [meta, corrections] = await Promise.all([
-    reportRepo.getReportMeta(supabase),
-    reportRepo.getCorrectionsByStudent(supabase, row.key),
-  ]);
+/**
+ * 리포트 화면 데이터 조립. 연락처·주소는 넣지 않는다.
+ * uptoMonth가 있으면 그 달까지만 담는다(학부모 링크: 받은 달 이후 데이터는 보이지 않게).
+ */
+function toReportViewData(
+  row: reportRepo.RptStudentRow,
+  meta: reportRepo.ReportMeta,
+  corrections: Record<string, ReportCorrection>,
+  uptoMonth?: string
+): ReportViewData {
+  const within = (ym: string) => !uptoMonth || ym <= uptoMonth;
+  const pick = <T,>(obj: Record<string, T>) =>
+    Object.fromEntries(Object.entries(obj).filter(([ym]) => within(ym))) as Record<string, T>;
   return {
     student: {
       key: row.key,
@@ -277,13 +283,29 @@ export async function getMemberReport(
             enrolledAt: row.profile.enrolledAt,
           }
         : null,
-      months: row.data?.months ?? {},
+      months: pick(row.data?.months ?? {}),
     },
-    months: meta.months,
-    openDays: meta.openDays,
-    classAverages: meta.classAverages,
-    corrections,
+    months: meta.months.filter(within),
+    openDays: pick(meta.openDays),
+    classAverages: pick(meta.classAverages),
+    corrections: uptoMonth
+      ? Object.fromEntries(Object.entries(corrections).filter(([date]) => within(date.slice(0, 7))))
+      : corrections,
   };
+}
+
+/** 원장 화면: 계정에 연결된 학생의 리포트 데이터. 연결 전이면 null */
+export async function getMemberReport(
+  supabase: SupabaseClient,
+  profileId: string
+): Promise<ReportViewData | null> {
+  const row = await reportRepo.getReportStudentByProfileId(supabase, profileId);
+  if (!row) return null;
+  const [meta, corrections] = await Promise.all([
+    reportRepo.getReportMeta(supabase),
+    reportRepo.getCorrectionsByStudent(supabase, row.key),
+  ]);
+  return toReportViewData(row, meta, corrections);
 }
 
 /**
@@ -340,6 +362,314 @@ export async function unlinkReportStudent(
   } catch (e) {
     return { success: false, error: errorText(e, "연결을 해제하지 못했습니다.") };
   }
+}
+
+// ── 개인 링크·알림톡 발송 (Phase 15 단계 4) ────────────────────────────────
+
+/** 링크 유효 기간 (발송 시각부터) */
+export const REPORT_LINK_DAYS = 60;
+/** 이 시간보다 오래 "보내는 중"이면 멈춘 것으로 보고 다시 보낼 수 있게 한다 */
+const STALE_PENDING_MS = 10 * 60 * 1000;
+/** 32바이트 base64url */
+export const REPORT_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
+
+function base64url(bytes: Uint8Array): string {
+  let s = "";
+  bytes.forEach((b) => (s += String.fromCharCode(b)));
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/** 추측할 수 없는 링크 토큰 (원문은 알림톡에만, DB에는 sha256만) */
+export function newReportToken(): string {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return base64url(bytes);
+}
+
+export async function sha256Hex(text: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+/** 휴대폰 번호(숫자만). 010 등 휴대폰 형식이 아니면 null */
+export function normalizeReportPhone(v: string | null | undefined): string | null {
+  const d = digits(v);
+  return /^01[0-9]{8,9}$/.test(d) ? d : null;
+}
+
+export interface ReportRecipient {
+  audience: ReportAudience;
+  phone: string | null;
+  /** 보내지 않는 이유 */
+  skip?: "no-phone" | "same-as-guardian";
+}
+
+/** 한 학생의 받는 사람(보호자·학생). 두 번호가 같으면 보호자로 한 번만 */
+export function reportRecipients(student: Pick<ReportStudent, "profile">): ReportRecipient[] {
+  const g = normalizeReportPhone(student.profile?.phoneGuardian);
+  const s = normalizeReportPhone(student.profile?.phoneStudent);
+  return [
+    g ? { audience: "guardian", phone: g } : { audience: "guardian", phone: null, skip: "no-phone" },
+    !s
+      ? { audience: "student", phone: null, skip: "no-phone" }
+      : s === g
+        ? { audience: "student", phone: null, skip: "same-as-guardian" }
+        : { audience: "student", phone: s },
+  ];
+}
+
+const monthLabel = (ym: string) => `${Number(ym.slice(5, 7))}월`;
+
+/** 알림톡 변수 "지난달대비" (plan의 값 규칙: 증가·감소·같음·기록 없음) */
+export function reportDeltaLabel(currentSec: number, previousSec: number | null): string {
+  if (previousSec == null) return "지난달 기록 없음";
+  const diffMin = Math.round((currentSec - previousSec) / 60);
+  if (diffMin === 0) return "지난달과 같음";
+  return `지난달보다 ${fmtHM(Math.abs(diffMin) * 60)} ${diffMin > 0 ? "증가" : "감소"}`;
+}
+
+/** 서울 시각 기준 "1월 30일" */
+function kstMonthDay(d: Date): string {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric" })
+    .formatToParts(d);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  return `${get("month")}월 ${get("day")}일`;
+}
+
+/** 알림톡 변수와 LMS 대체 본문 (Solapi 검수 템플릿과 같은 문장) */
+export function buildReportMessage(input: {
+  studentName: string;
+  month: string;
+  totalNetSec: number;
+  previousNetSec: number | null;
+  attendanceDays: number;
+  expiresAt: Date;
+  token: string;
+  siteUrl: string;
+}): { variables: Record<string, string>; fallbackText: string; logText: string } {
+  const variables = {
+    월: monthLabel(input.month),
+    학생이름: input.studentName,
+    순공부시간: fmtHM(input.totalNetSec),
+    지난달대비: reportDeltaLabel(input.totalNetSec, input.previousNetSec),
+    출석일: String(input.attendanceDays),
+    만료일: kstMonthDay(input.expiresAt),
+    토큰: input.token,
+  };
+  const body = (link: string) =>
+    [
+      `[스터디코어1.0] ${variables.월} 학습 리포트`,
+      "",
+      `${variables.학생이름} 학생의 ${variables.월} 학습 리포트가 준비되었습니다.`,
+      "",
+      `■ 순공부시간: ${variables.순공부시간} (${variables.지난달대비})`,
+      `■ 출석일: ${variables.출석일}일`,
+      "",
+      "일자별 입·퇴실 기록과 지난달 비교는 아래 링크에서 확인하실 수 있습니다.",
+      link,
+      `링크는 ${variables.만료일}까지 열립니다.`,
+      "",
+      "※ 스터디코어1.0 재원생 학습관리 서비스에 따라 매월 학생과 보호자께 보내드리는 안내입니다.",
+    ].join("\n");
+  const base = input.siteUrl.replace(/\/+$/, "");
+  return { variables, fallbackText: body(`${base}/report/${input.token}`), logText: body(`${base}/report/(개인 링크)`) };
+}
+
+/**
+ * 서버 전용(service_role 클라이언트): 그 달 발송 대상을 계산하고 링크를 만들어 발송을 선점한다.
+ * 이미 보낸 건·보내는 중인 건은 건너뛰고, 실패한 건은 새 링크로 다시 보낸다(이전 링크는 폐기).
+ * 받는 사람은 클라이언트가 아니라 여기서 DB로 정한다(루트 CLAUDE.md 알림 규칙).
+ */
+export async function prepareReportSends(
+  admin: SupabaseClient,
+  input: { month: string; sentBy: string; siteUrl: string }
+): Promise<{ jobs: ReportSendJob[]; alreadySent: number; inProgress: number; noPhone: number }> {
+  const { month, sentBy, siteUrl } = input;
+  const [{ dataset, corrections }, existing] = await Promise.all([
+    loadReportDataset(admin),
+    reportRepo.getReportSends(admin, month),
+  ]);
+  const byTarget = new Map(existing.map((r) => [`${r.studentKey}|${r.audience}`, r]));
+  const getCorr = correctionGetter(corrections);
+  const expiresAt = new Date(Date.now() + REPORT_LINK_DAYS * 24 * 60 * 60 * 1000);
+
+  interface Plan {
+    key: string;
+    name: string;
+    audience: ReportAudience;
+    phone: string;
+    phoneHash: string;
+    token: string;
+    tokenHash: string;
+    prev: ReportSendRecord | undefined;
+    message: ReturnType<typeof buildReportMessage>;
+  }
+  const plans: Plan[] = [];
+  let alreadySent = 0;
+  let inProgress = 0;
+  let noPhone = 0;
+
+  for (const s of dataset.students) {
+    if (!s.months[month]) continue;
+    const key = s.key || s.name;
+    const mwp = computeMonthWithPrevious(s, month, dataset, getCorr);
+    if (!mwp.current) continue;
+    for (const r of reportRecipients(s)) {
+      if (!r.phone) {
+        if (r.skip === "no-phone") noPhone++;
+        continue;
+      }
+      const prev = byTarget.get(`${key}|${r.audience}`);
+      if (prev?.status === "sent") {
+        alreadySent++;
+        continue;
+      }
+      if (prev?.status === "pending" && Date.now() - Date.parse(prev.updatedAt) < STALE_PENDING_MS) {
+        inProgress++;
+        continue;
+      }
+      const token = newReportToken();
+      plans.push({
+        key,
+        name: s.name,
+        audience: r.audience,
+        phone: r.phone,
+        phoneHash: await sha256Hex(r.phone),
+        token,
+        tokenHash: await sha256Hex(token),
+        prev,
+        message: buildReportMessage({
+          studentName: s.name,
+          month,
+          totalNetSec: mwp.current.totalNetSec,
+          previousNetSec: mwp.previous ? mwp.previous.totalNetSec : null,
+          attendanceDays: mwp.current.attendanceDays,
+          expiresAt,
+          token,
+          siteUrl,
+        }),
+      });
+    }
+  }
+  if (!plans.length) return { jobs: [], alreadySent, inProgress, noPhone };
+
+  const links = await reportRepo.insertReportLinks(
+    admin,
+    plans.map((p) => ({
+      token_hash: p.tokenHash,
+      student_key: p.key,
+      month,
+      audience: p.audience,
+      expires_at: expiresAt.toISOString(),
+      created_by: sentBy,
+    }))
+  );
+  const linkIdByHash = new Map(links.map((l) => [l.token_hash, l.id]));
+  const linkOf = (p: Plan) => {
+    const id = linkIdByHash.get(p.tokenHash);
+    if (!id) throw new Error("리포트 링크 저장 결과가 맞지 않습니다.");
+    return id;
+  };
+
+  const sendIdOf = new Map<Plan, string>();
+  const newPlans = plans.filter((p) => !p.prev);
+  const claimed = await reportRepo.claimNewReportSends(
+    admin,
+    newPlans.map((p) => ({
+      student_key: p.key,
+      month,
+      audience: p.audience,
+      link_id: linkOf(p),
+      phone_hash: p.phoneHash,
+      status: "pending" as const,
+      sent_by: sentBy,
+    }))
+  );
+  const claimedId = new Map(claimed.map((c) => [`${c.student_key}|${c.audience}`, c.id]));
+  newPlans.forEach((p) => {
+    const id = claimedId.get(`${p.key}|${p.audience}`);
+    if (id) sendIdOf.set(p, id);
+  });
+
+  const oldLinks: string[] = [];
+  for (const p of plans.filter((x) => x.prev)) {
+    const prev = p.prev!;
+    const ok = await reportRepo.claimRetryReportSend(admin, prev, {
+      link_id: linkOf(p),
+      phone_hash: p.phoneHash,
+      attempts: prev.attempts + 1,
+      sent_by: sentBy,
+    });
+    if (ok) {
+      sendIdOf.set(p, prev.id);
+      if (prev.linkId) oldLinks.push(prev.linkId);
+    }
+  }
+
+  // 다른 화면이 먼저 선점해 쓰이지 않은 새 링크 + 다시 보내는 건의 이전 링크는 닫는다
+  const unused = plans.filter((p) => !sendIdOf.has(p)).map(linkOf);
+  await reportRepo.revokeReportLinks(admin, [...unused, ...oldLinks]);
+
+  const jobs: ReportSendJob[] = plans
+    .filter((p) => sendIdOf.has(p))
+    .map((p) => ({
+      sendId: sendIdOf.get(p)!,
+      to: p.phone,
+      recipientName: p.audience === "guardian" ? `${p.name} 보호자` : p.name,
+      audience: p.audience,
+      variables: p.message.variables,
+      fallbackText: p.message.fallbackText,
+      logText: p.message.logText,
+    }));
+  return { jobs, alreadySent, inProgress: inProgress + unused.length, noPhone };
+}
+
+/** 서버 전용: Edge Function 호출이 실패하면 선점한 건을 실패로 돌려 다시 보낼 수 있게 */
+export async function failReportSends(admin: SupabaseClient, sendIds: string[], message: string): Promise<void> {
+  await reportRepo.markReportSendsFailed(admin, sendIds, message);
+}
+
+/** 원장 화면: 그 달 발송 기록 */
+export async function getReportSendRecords(supabase: SupabaseClient, month: string): Promise<ReportSendRecord[]> {
+  return reportRepo.getReportSends(supabase, month);
+}
+
+/** 원장 화면: 링크 한 개 폐기 (같은 학생의 다른 받는 사람 링크는 그대로) */
+export async function revokeReportLink(supabase: SupabaseClient, linkId: string): Promise<ReportActionResult> {
+  try {
+    await reportRepo.revokeReportLinks(supabase, [linkId]);
+    void audit(supabase, AUDIT_ACTIONS.REPORT_LINK_REVOKE, undefined, linkId);
+    return { success: true };
+  } catch (e) {
+    return { success: false, error: errorText(e, "링크를 폐기하지 못했습니다.") };
+  }
+}
+
+/**
+ * 서버 전용: 개인 링크로 리포트 조회. 없음·폐기·만료는 모두 null(어느 쪽인지 화면에 드러내지 않음).
+ * 열람 기록 실패는 화면을 막지 않고 로그만 남긴다.
+ */
+export async function getReportByToken(
+  admin: SupabaseClient,
+  token: string
+): Promise<{ data: ReportViewData; month: string; expiresAt: string } | null> {
+  if (!REPORT_TOKEN_RE.test(token)) return null;
+  const link = await reportRepo.getReportLinkByHash(admin, await sha256Hex(token));
+  if (!link || link.revoked_at || Date.parse(link.expires_at) <= Date.now()) return null;
+  const row = await reportRepo.getReportStudentByKey(admin, link.student_key);
+  if (!row || !row.data?.months?.[link.month]) return null;
+  const [meta, corrections] = await Promise.all([
+    reportRepo.getReportMeta(admin),
+    reportRepo.getCorrectionsByStudent(admin, row.key),
+  ]);
+  try {
+    await reportRepo.recordReportLinkOpen(admin, link);
+  } catch (e) {
+    logger.exception(e, "리포트 링크 열람 기록 실패");
+  }
+  return { data: toReportViewData(row, meta, corrections, link.month), month: link.month, expiresAt: link.expires_at };
 }
 
 /** 재원생 본인 리포트 (/my/report). 연결 전·비활성이면 null */

@@ -143,11 +143,14 @@ export async function sendAlimtalk(
 
   // 1차: 알림톡 시도
   try {
+    // 리포트 개인 링크 토큰은 함수 로그에도 남기지 않는다
+    const loggedVariables = { ...(options.variables || {}) };
+    if ("토큰" in loggedVariables) loggedVariables["토큰"] = "(생략)";
     console.log("알림톡 발송 시도:", JSON.stringify({
       to: normalizedTo,
       templateId: options.templateCode,
       pfId,
-      variables: options.variables,
+      variables: loggedVariables,
     }));
 
     const response = await fetch("https://api.solapi.com/messages/v4/send", {

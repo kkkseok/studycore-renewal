@@ -6,6 +6,7 @@
  */
 
 import { createServerClient } from "@supabase/ssr";
+import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 
 export async function createClient() {
@@ -64,4 +65,18 @@ export async function createAdminClient() {
       },
     }
   );
+}
+
+/**
+ * 쿠키를 쓰지 않는 Service Role 클라이언트
+ *
+ * createAdminClient()는 요청 쿠키를 읽으므로, 로그인한 사람이 부르면 그 사람의 세션 토큰이
+ * service_role 키 대신 요청에 실린다(그 사람 권한으로 RLS가 적용됨). 로그인 여부와 상관없이
+ * 항상 service_role로 읽고 써야 하는 곳(리포트 개인 링크 열람·월간 발송)은 이 클라이언트를 쓴다.
+ * ⚠️ 서버 전용. 클라이언트 노출 금지
+ */
+export function createServiceRoleClient() {
+  return createSupabaseClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
 }

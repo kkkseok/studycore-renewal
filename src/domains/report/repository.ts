@@ -9,12 +9,15 @@ import type {
   ClassAverage,
   ReportCorrection,
   ReportDataset,
+  ReportAudience,
   ReportMonth,
+  ReportSendRecord,
+  ReportSendStatus,
   ReportStudent,
   RosterProfile,
 } from "./model";
 
-interface RptStudentRow {
+export interface RptStudentRow {
   key: string;
   name: string;
   phone4: string;
@@ -228,6 +231,189 @@ export async function getMyReport(supabase: SupabaseClient): Promise<unknown> {
   const { data, error } = await supabase.rpc("rpt_get_my_report");
   if (error) throw new Error(`리포트 조회 실패: ${error.message}`);
   return data;
+}
+
+/** 키로 리포트 학생 한 명 (링크 열람·발송용, 서버 service_role) */
+export async function getReportStudentByKey(
+  supabase: SupabaseClient,
+  key: string
+): Promise<RptStudentRow | null> {
+  const { data, error } = await supabase
+    .from("rpt_students")
+    .select("key, name, phone4, seat, phones, profile, data")
+    .eq("key", key)
+    .maybeSingle<RptStudentRow>();
+  if (error) throw new Error(`리포트 학생 조회 실패: ${error.message}`);
+  return data;
+}
+
+// ── 개인 링크·발송 기록 (068) ───────────────────────────────────────────────
+
+interface ReportLinkRow {
+  id: string;
+  token_hash: string;
+  student_key: string;
+  month: string;
+  audience: ReportAudience;
+  expires_at: string;
+  revoked_at: string | null;
+  open_count: number;
+  first_opened_at: string | null;
+}
+
+interface ReportSendRow {
+  id: string;
+  student_key: string;
+  month: string;
+  audience: ReportAudience;
+  status: ReportSendStatus;
+  sent_via: "alimtalk" | "sms" | null;
+  error: string | null;
+  attempts: number;
+  sent_at: string | null;
+  updated_at: string;
+  link_id: string | null;
+  link: { revoked_at: string | null; expires_at: string; open_count: number; last_opened_at: string | null } | null;
+}
+
+const SEND_COLUMNS =
+  "id, student_key, month, audience, status, sent_via, error, attempts, sent_at, updated_at, link_id, " +
+  "link:report_links(revoked_at, expires_at, open_count, last_opened_at)";
+
+function toSendRecord(r: ReportSendRow): ReportSendRecord {
+  return {
+    id: r.id,
+    studentKey: r.student_key,
+    month: r.month,
+    audience: r.audience,
+    status: r.status,
+    sentVia: r.sent_via,
+    error: r.error,
+    attempts: r.attempts,
+    sentAt: r.sent_at,
+    updatedAt: r.updated_at,
+    linkId: r.link_id,
+    link: r.link
+      ? {
+          revokedAt: r.link.revoked_at,
+          expiresAt: r.link.expires_at,
+          openCount: r.link.open_count,
+          lastOpenedAt: r.link.last_opened_at,
+        }
+      : null,
+  };
+}
+
+export async function getReportSends(supabase: SupabaseClient, month: string): Promise<ReportSendRecord[]> {
+  const { data, error } = await supabase
+    .from("report_sends")
+    .select(SEND_COLUMNS)
+    .eq("month", month)
+    .returns<ReportSendRow[]>();
+  if (error) throw new Error(`발송 기록 조회 실패: ${error.message}`);
+  return (data ?? []).map(toSendRecord);
+}
+
+export async function insertReportLinks(
+  supabase: SupabaseClient,
+  rows: {
+    token_hash: string;
+    student_key: string;
+    month: string;
+    audience: ReportAudience;
+    expires_at: string;
+    created_by: string;
+  }[]
+): Promise<{ id: string; token_hash: string }[]> {
+  if (!rows.length) return [];
+  const { data, error } = await supabase.from("report_links").insert(rows).select("id, token_hash");
+  if (error) throw new Error(`리포트 링크 저장 실패: ${error.message}`);
+  return data ?? [];
+}
+
+/** 새 발송 선점. 이미 있는(같은 학생·월·받는 사람) 줄은 건너뛰고, 실제로 들어간 줄만 돌려준다 */
+export async function claimNewReportSends(
+  supabase: SupabaseClient,
+  rows: {
+    student_key: string;
+    month: string;
+    audience: ReportAudience;
+    link_id: string;
+    phone_hash: string;
+    status: "pending";
+    sent_by: string;
+  }[]
+): Promise<{ id: string; student_key: string; audience: ReportAudience }[]> {
+  if (!rows.length) return [];
+  const { data, error } = await supabase
+    .from("report_sends")
+    .upsert(rows, { onConflict: "student_key,month,audience", ignoreDuplicates: true })
+    .select("id, student_key, audience");
+  if (error) throw new Error(`발송 선점 실패: ${error.message}`);
+  return data ?? [];
+}
+
+/**
+ * 실패·멈춘 발송 다시 선점. 읽은 뒤 바뀌지 않은 줄(같은 상태·같은 updated_at)만 바꾼다 —
+ * 두 화면에서 동시에 눌러도 한 번만 보내게.
+ */
+export async function claimRetryReportSend(
+  supabase: SupabaseClient,
+  prev: { id: string; status: ReportSendStatus; updatedAt: string },
+  patch: { link_id: string; phone_hash: string; attempts: number; sent_by: string }
+): Promise<boolean> {
+  const { data, error } = await supabase
+    .from("report_sends")
+    .update({ ...patch, status: "pending", error: null, sent_via: null, updated_at: new Date().toISOString() })
+    .eq("id", prev.id)
+    .eq("status", prev.status)
+    .eq("updated_at", prev.updatedAt)
+    .select("id");
+  if (error) throw new Error(`재발송 선점 실패: ${error.message}`);
+  return !!data && data.length > 0;
+}
+
+export async function markReportSendsFailed(supabase: SupabaseClient, ids: string[], message: string): Promise<void> {
+  if (!ids.length) return;
+  const { error } = await supabase
+    .from("report_sends")
+    .update({ status: "failed", error: message, updated_at: new Date().toISOString() })
+    .in("id", ids)
+    .eq("status", "pending");
+  if (error) throw new Error(`발송 실패 기록 실패: ${error.message}`);
+}
+
+export async function revokeReportLinks(supabase: SupabaseClient, ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  const { error } = await supabase
+    .from("report_links")
+    .update({ revoked_at: new Date().toISOString() })
+    .in("id", ids)
+    .is("revoked_at", null);
+  if (error) throw new Error(`링크 폐기 실패: ${error.message}`);
+}
+
+export async function getReportLinkByHash(supabase: SupabaseClient, tokenHash: string): Promise<ReportLinkRow | null> {
+  const { data, error } = await supabase
+    .from("report_links")
+    .select("id, token_hash, student_key, month, audience, expires_at, revoked_at, open_count, first_opened_at")
+    .eq("token_hash", tokenHash)
+    .maybeSingle<ReportLinkRow>();
+  if (error) throw new Error(`리포트 링크 조회 실패: ${error.message}`);
+  return data;
+}
+
+export async function recordReportLinkOpen(supabase: SupabaseClient, link: ReportLinkRow): Promise<void> {
+  const now = new Date().toISOString();
+  const { error } = await supabase
+    .from("report_links")
+    .update({
+      open_count: link.open_count + 1,
+      first_opened_at: link.first_opened_at ?? now,
+      last_opened_at: now,
+    })
+    .eq("id", link.id);
+  if (error) throw new Error(`열람 기록 실패: ${error.message}`);
 }
 
 /** 보정값: "학생키|날짜" → 보정 */

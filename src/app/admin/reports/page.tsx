@@ -5,6 +5,7 @@ import { Button } from "@/components/common/Button";
 import { AttendanceUploadCard } from "@/components/admin/reports/AttendanceUploadCard";
 import { RosterUploadCard } from "@/components/admin/reports/RosterUploadCard";
 import { CheckoutFlagList } from "@/components/admin/reports/CheckoutFlagList";
+import { ReportSendCard } from "@/components/admin/reports/ReportSendCard";
 import { ymLabel } from "@/components/admin/reports/ExcelPicker";
 import { createBrowserClient } from "@/lib/supabase/client";
 import { logger } from "@/lib/logger";
@@ -84,6 +85,8 @@ export default function AdminReportsPage() {
         corrections={corrections}
         onCorrectionChanged={handleCorrectionChanged}
       />
+
+      <ReportSendCard dataset={dataset} />
     </div>
   );
 }

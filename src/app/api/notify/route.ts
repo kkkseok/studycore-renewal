@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient, createAdminClient } from "@/lib/supabase/server";
+import { createClient, createAdminClient, createServiceRoleClient } from "@/lib/supabase/server";
 import { hasAdminAccess, isStaffRole } from "@/lib/constants";
+import { AUDIT_ACTIONS, AUDIT_RESOURCES, createAuditLog } from "@/lib/audit";
+import { failReportSends, prepareReportSends } from "@/domains/report/service";
 
 /**
  * 알림 발송 API Route (서버사이드)
@@ -13,10 +15,11 @@ import { hasAdminAccess, isStaffRole } from "@/lib/constants";
  * - answer:  스태프(조교 포함). 수신자·본문은 서버가 질문에서 다시 계산한다.
  * - notice:  admin만.
  * - custom:  admin만. recipients/message는 서버에서 한도(개수·길이) 검증.
+ * - report:  admin만. 클라이언트는 월만 보낸다. 대상·번호·링크·본문은 서버가 리포트 데이터로 계산(sendMonthlyReports).
  */
 
-const VALID_TYPES = new Set(["question", "answer", "notice", "custom"]);
-const ADMIN_ONLY_TYPES = new Set(["notice", "custom"]);
+const VALID_TYPES = new Set(["question", "answer", "notice", "custom", "report"]);
+const ADMIN_ONLY_TYPES = new Set(["notice", "custom", "report"]);
 const MAX_CUSTOM_RECIPIENTS = 500;
 const MAX_CUSTOM_MESSAGE_LENGTH = 1000;
 
@@ -83,6 +86,11 @@ export async function POST(request: NextRequest) {
     }
 
     const adminClient = await createAdminClient();
+
+    if (type === "report") {
+      return await sendMonthlyReports(createServiceRoleClient(), supabase, user.id, body.month);
+    }
+
     let functionName: string;
     let edgeFunctionBody: Record<string, unknown>;
 
@@ -293,4 +301,70 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     );
   }
+}
+
+type ServerClient = Awaited<ReturnType<typeof createClient>>;
+type AdminClient = ReturnType<typeof createServiceRoleClient>;
+
+/**
+ * 월간 리포트 알림톡 (Phase 15 단계 4).
+ * 대상 계산·링크 생성·발송 선점은 여기서 끝내고, 실제 발송은 notify-report가 응답 뒤에 이어서 한다
+ * (140건 ≈ 1분이라 이 요청이 기다리지 않는다). 원장 화면은 report_sends 상태를 다시 읽어 결과를 본다.
+ */
+async function sendMonthlyReports(admin: AdminClient, supabase: ServerClient, userId: string, monthInput: unknown) {
+  const month = typeof monthInput === "string" && /^\d{4}-\d{2}$/.test(monthInput) ? monthInput : null;
+  if (!month) {
+    return NextResponse.json({ success: false, error: "month(YYYY-MM)가 필요합니다." }, { status: 400 });
+  }
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
+  if (!supabaseUrl || !serviceRoleKey || !siteUrl) {
+    return NextResponse.json({ success: false, error: "서버 설정 오류" }, { status: 500 });
+  }
+
+  let plan: Awaited<ReturnType<typeof prepareReportSends>>;
+  try {
+    plan = await prepareReportSends(admin, { month, sentBy: userId, siteUrl });
+  } catch (e) {
+    console.error("리포트 발송 준비 실패:", e);
+    const message = e instanceof Error ? e.message : "발송 준비에 실패했습니다.";
+    return NextResponse.json({ success: false, error: message }, { status: 500 });
+  }
+  const summary = {
+    queued: plan.jobs.length,
+    alreadySent: plan.alreadySent,
+    inProgress: plan.inProgress,
+    noPhone: plan.noPhone,
+  };
+  if (!plan.jobs.length) return NextResponse.json({ success: true, ...summary });
+
+  const sendIds = plan.jobs.map((j) => j.sendId);
+  let edgeError: string | null = null;
+  try {
+    const res = await fetch(`${supabaseUrl}/functions/v1/notify-report`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${serviceRoleKey}` },
+      body: JSON.stringify({ jobs: plan.jobs, sentBy: userId }),
+    });
+    if (!res.ok) {
+      const r = (await res.json().catch(() => ({}))) as { error?: string };
+      edgeError = r.error || `발송 함수 오류 (${res.status})`;
+    }
+  } catch (e) {
+    edgeError = e instanceof Error ? e.message : String(e);
+  }
+
+  if (edgeError) {
+    await failReportSends(admin, sendIds, edgeError);
+    return NextResponse.json({ success: false, error: edgeError, ...summary }, { status: 502 });
+  }
+
+  await createAuditLog(supabase, {
+    actorId: userId,
+    action: AUDIT_ACTIONS.REPORT_SEND,
+    resourceType: AUDIT_RESOURCES.REPORT,
+    changes: { month, queued: summary.queued },
+  });
+  return NextResponse.json({ success: true, ...summary });
 }

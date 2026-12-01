@@ -172,6 +172,41 @@ export interface ReportViewData {
   corrections: Record<string, ReportCorrection>;
 }
 
+// ── 개인 링크·알림톡 발송 (Phase 15 단계 4) ────────────────────────────────
+
+export type ReportAudience = "guardian" | "student";
+export type ReportSendStatus = "pending" | "sent" | "failed";
+
+/** 원장 발송 화면의 한 줄 (report_sends + 링크 상태) */
+export interface ReportSendRecord {
+  id: string;
+  studentKey: string;
+  month: string;
+  audience: ReportAudience;
+  status: ReportSendStatus;
+  sentVia: "alimtalk" | "sms" | null;
+  error: string | null;
+  attempts: number;
+  sentAt: string | null;
+  updatedAt: string;
+  linkId: string | null;
+  link: { revokedAt: string | null; expiresAt: string; openCount: number; lastOpenedAt: string | null } | null;
+}
+
+/** 서버가 만들어 Edge Function(notify-report)에 넘기는 발송 한 건 */
+export interface ReportSendJob {
+  sendId: string;
+  to: string;
+  recipientName: string;
+  audience: ReportAudience;
+  /** 알림톡 템플릿 변수 (월·학생이름·순공부시간·지난달대비·출석일·만료일·토큰) */
+  variables: Record<string, string>;
+  /** 알림톡 실패 시 LMS 본문 (링크 포함) */
+  fallbackText: string;
+  /** 발송 기록용 본문 (링크 토큰 제외) */
+  logText: string;
+}
+
 /** 계정 연결 후보 (원장 화면) */
 export interface ReportLinkCandidate {
   key: string;
