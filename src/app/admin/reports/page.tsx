@@ -8,7 +8,7 @@ import { RosterUploadCard } from "@/components/admin/reports/RosterUploadCard";
 import { CheckoutFlagList } from "@/components/admin/reports/CheckoutFlagList";
 import { ReportSendCard } from "@/components/admin/reports/ReportSendCard";
 import { AccountLinkCard } from "@/components/admin/reports/AccountLinkCard";
-import { ymLabel } from "@/components/admin/reports/ExcelPicker";
+import { MonthlyStudentsChart } from "@/components/admin/reports/MonthlyStudentsChart";
 import { createBrowserClient } from "@/lib/supabase/client";
 import { logger } from "@/lib/logger";
 import { collectCheckoutFlags, loadReportDataset } from "@/domains/report/service";
@@ -96,17 +96,15 @@ export default function AdminReportsPage() {
     return <p className="border border-rule bg-white px-4 py-10 text-center text-body text-muted">불러오는 중…</p>;
   }
 
-  const withContact = dataset.students.filter((s) => s.profile?.phoneGuardian || s.profile?.phoneStudent).length;
-
   return (
     <div className="space-y-5">
-      <p className="text-body text-ink">
-        반영된 월{" "}
-        <span className="font-medium">
-          {dataset.months.length ? dataset.months.map(ymLabel).join(", ") : "없음"}
-        </span>
-        <span className="text-muted"> · 연락처 있는 학생 {withContact}명</span>
-      </p>
+      {dataset.months.length ? (
+        <MonthlyStudentsChart dataset={dataset} />
+      ) : (
+        <p className="border border-rule bg-white px-4 py-6 text-center text-body text-muted">
+          아직 올린 출결이 없습니다. 1 업로드에서 출결 엑셀을 올려 주세요.
+        </p>
+      )}
 
       {/* 휴대폰에서는 줄바꿈 대신 가로 스크롤 (가이드 화면 탭과 같은 모양) */}
       <div role="tablist" aria-label="학습 리포트 작업" className="flex overflow-x-auto border-b border-rule">

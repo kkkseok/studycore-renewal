@@ -37,6 +37,7 @@ export function RosterUploadCard({
   };
 
   const names = new Set(dataset.students.map((s) => s.name));
+  const withContact = dataset.students.filter((s) => s.profile?.phoneGuardian || s.profile?.phoneStudent).length;
   const matched = built ? built.roster.filter((r) => names.has(r.name)).length : 0;
   const statusEntries = built
     ? Object.entries(built.summary.statusCount).sort((a, b) => b[1] - a[1])
@@ -61,6 +62,10 @@ export function RosterUploadCard({
       <h2 className="text-subhead font-bold text-ink">학생 명부</h2>
       <p className="mt-1 text-caption text-muted">
         이름·연락처·보호자 연락처·상태·좌석·성별·생년월일·학년·학교… 순서의 명부 엑셀. 리포트 발송 번호와 학교·학년이 이 명부 기준으로 바뀝니다.
+      </p>
+      <p className="mt-2 text-body text-ink">
+        지금 명부: 연락처 있는 학생{" "}
+        <span className="font-medium tabular-nums">{withContact}명</span>
       </p>
       <div className="mt-3">
         <ExcelPicker label="명부 파일 선택" onRows={handleRows} onError={setError} disabled={saving} />

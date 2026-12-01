@@ -4,6 +4,7 @@ CLAUDE.md에서 분리한 기능·규칙 변경 이력. 최신 항목이 위.
 여기서 도출된 지속 규칙은 CLAUDE.md 본문(코딩 규칙)에 반영한다.
 
 <!-- 형식: YYYY-MM-DD: 변경 내용 (사유) -->
+- 2026-12-01: `/admin/reports` 맨 위 "반영된 월" 글줄 → 월별 출결 학생 수 막대 그래프(`MonthlyStudentsChart`, 빠진 달은 빈칸, 마우스 올림·키보드로 개원일). 연락처 있는 학생 수는 명부 카드로 이동 (월 11개를 글자로 늘어놓아 읽기 어려움 — 원장 요청)
 - 2026-12-01: `/admin/reports`를 탭 4개로 나눔(`?tab=` 1 업로드·2 퇴실 보정·3 계정 연결·4 알림톡 발송, 남은 일 숫자 표시, 발송 전 퇴실 미체크 안내) (기능이 한 페이지 아래로 계속 붙어 찾기 어려움 — 원장 요청)
 - 2026-12-01: 학습 리포트 UI 개선 — `/admin/reports` 계정 일괄 연결(번호 일치 미리 체크·명부에서 찾기·두 열 대조 확인 창·중복 선택 차단), 회원 상세는 한 줄 요약 + 상담 화면(`/admin/members/[id]/report`, 관리 UI 가림), 연결·해제 확인 창. `ReportView` 순서(요약→반 비교→달력→자세히)·시간 한국어 통일(`fmtShort` 삭제)·지난달 대비 문장 통일(줄어듦은 회색)·달력 칸 글자 표시(공부한 날·확인 필요·결석·휴무)·확인 필요할 때만 안내·"나"→학생 이름·"상위 20% 평균". 일자 상세 시각 HH:MM·눈금 위치 수정. 발송 버튼 "전체 미발송 N건" (원장 인터뷰 + Codex 코드·화면 비평 2회)
 - 2026-12-01: Phase 15 단계 4 — 068 `report_links`·`report_sends`. 학부모·학생 개인 링크 `/report/[token]`(로그인 없음, 토큰 sha256만 저장, 60일, 받은 달까지만, noindex·no-referrer·no-store), `/api/notify` type `report` + Edge Function `notify-report`(응답 뒤 발송, 템플릿 ID secret `REPORT_TEMPLATE_ID`, 실패 시 LMS), `/admin/reports` 발송 칸(상태·열람 수·실패분 다시 보내기·링크 폐기). `createServiceRoleClient()` 추가 — `createAdminClient()`는 로그인한 사람의 쿠키 토큰이 service_role 키 대신 실림 (LMS 열람률이 낮아 매월 알림톡 개인 링크로 전환)
