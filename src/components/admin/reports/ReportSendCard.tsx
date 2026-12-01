@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AdminSearchInput, AdminSelect, AdminToolbar, ToolbarCount } from "@/components/admin/AdminList";
+import { AdminSearchInput, AdminSelect, AdminToolbar } from "@/components/admin/AdminList";
 import { ConfirmModal } from "@/components/admin/ConfirmModal";
 import { Button } from "@/components/common/Button";
 import { useToast } from "@/components/common/Toast";
@@ -18,6 +18,9 @@ import type { ReportAudience, ReportCorrection, ReportDataset, ReportSendRecord 
 import { ymLabel } from "./ExcelPicker";
 
 const POLL_MS = 3000;
+const RECENT_SEND_MONTHS = 2;
+/** "2026-11" → "11월" */
+const monthOnly = (ym: string) => `${Number(ym.slice(5, 7))}월`;
 const MAX_POLLS = 100; // 약 5분
 
 type CellState =
@@ -52,6 +55,9 @@ export function ReportSendCard({
   const { toast } = useToast();
   const months = useMemo(() => dataset.months.slice().reverse(), [dataset.months]);
   const [month, setMonth] = useState(months[0] ?? "");
+  // 예전 달 리포트를 실수로 보내지 않게 최근 두 달만 고르게 하고, 더 예전 달은 "이전 달 보기"로
+  const [showOlder, setShowOlder] = useState(false);
+  const selectableMonths = showOlder ? months : months.slice(0, RECENT_SEND_MONTHS);
   // 보내기 전에 알리기만 한다(막지 않음): 보정 전에 보내면 임시 시간이 들어간 리포트가 나간다
   const pendingCheckout = useMemo(
     () => (month ? collectCheckoutFlags(dataset, corrections, month).filter((f) => !f.corrected).length : 0),
@@ -108,13 +114,20 @@ export function ReportSendCard({
   );
 
   const counts = useMemo(() => {
-    const c = { todo: 0, sent: 0, failed: 0, pending: 0, skip: 0 };
+    const c = { todo: 0, sent: 0, failed: 0, pending: 0, skip: 0, sendGuardian: 0, sendStudent: 0 };
     rows.forEach((row) =>
       row.recipients.forEach((r) => {
         const st = cellState(r, byTarget.get(`${row.key}|${r.audience}`));
         if (st.kind === "skip") {
           if (r.skip === "no-phone") c.skip++;
-        } else c[st.kind]++;
+          return;
+        }
+        c[st.kind]++;
+        // 보낼 건 = 아직 안 보낸 것 + 실패한 것 (버튼이 보내는 범위와 같게)
+        if (st.kind === "todo" || st.kind === "failed") {
+          if (r.audience === "guardian") c.sendGuardian++;
+          else c.sendStudent++;
+        }
       })
     );
     return c;
@@ -220,26 +233,43 @@ export function ReportSendCard({
           </button>
         </div>
       )}
-      <AdminToolbar
-        actions={
-          <Button size="sm" onClick={() => setConfirmOpen(true)} disabled={sending || toSend === 0 || !records}>
-            {sending ? "보내는 중…" : `전체 미발송 ${toSend}건 보내기`}
-          </Button>
-        }
-      >
+      {/* 고른 달과 대상 학생 수를 제목으로. "건" = 받는 번호 수(학생 한 명당 보호자·학생) */}
+      <div className="mb-3 flex flex-wrap items-end justify-between gap-3 border border-rule bg-white px-4 py-3">
+        <div>
+          <p className="text-subhead font-bold text-ink">
+            {monthOnly(month)} 발송 대상 <span className="tabular-nums">{rows.length}명</span>
+          </p>
+          <p className="mt-0.5 text-body tabular-nums text-muted">
+            보낼 <span className="font-medium text-ink">{toSend}건</span>
+            {toSend > 0 && ` (보호자 ${counts.sendGuardian} · 학생 ${counts.sendStudent})`}
+            {counts.failed > 0 && ` · 그중 실패 ${counts.failed}건 다시 보냄`}
+            {` · 보냄 ${counts.sent}건`}
+            {counts.pending > 0 && ` · 보내는 중 ${counts.pending}건`}
+            {counts.skip > 0 && ` · 번호 없음 ${counts.skip}건`}
+          </p>
+        </div>
+        <Button size="sm" onClick={() => setConfirmOpen(true)} disabled={sending || toSend === 0 || !records}>
+          {sending ? "보내는 중…" : `전체 미발송 ${toSend}건 보내기`}
+        </Button>
+      </div>
+
+      <AdminToolbar>
         <AdminSelect value={month} onChange={(e) => setMonth(e.target.value)} aria-label="발송 월">
-          {months.map((m) => (
+          {selectableMonths.map((m) => (
             <option key={m} value={m}>
               {ymLabel(m)}
             </option>
           ))}
         </AdminSelect>
-        <ToolbarCount>
-          학생 {rows.length}명 · 보낼 {counts.todo}건 · 보냄 {counts.sent}건
-          {counts.failed > 0 && ` · 실패 ${counts.failed}건`}
-          {counts.pending > 0 && ` · 보내는 중 ${counts.pending}건`}
-          {counts.skip > 0 && ` · 번호 없음 ${counts.skip}건`}
-        </ToolbarCount>
+        {!showOlder && months.length > RECENT_SEND_MONTHS && (
+          <button
+            type="button"
+            onClick={() => setShowOlder(true)}
+            className="text-caption text-muted underline hover:text-ink transition-colors duration-200 cursor-pointer"
+          >
+            이전 달 보기
+          </button>
+        )}
         <AdminSearchInput value={term} onChange={setTerm} placeholder="학생 이름" />
       </AdminToolbar>
 
