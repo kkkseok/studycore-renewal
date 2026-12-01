@@ -154,3 +154,34 @@ export type BuildResult =
       summary: { months: string[]; rowCount: number; studentCount: number; autoCount: number };
     }
   | { ok: false; error: string };
+
+/** 학생·학부모·원장 리포트 화면이 받는 데이터 (rpt_get_report·rpt_get_my_report와 같은 모양) */
+export interface ReportViewData {
+  student: {
+    key: string;
+    name: string;
+    seat: string | number | null;
+    profile: { grade: string | null; school: string | null; status: string | null; enrolledAt: string | null } | null;
+    months: Record<string, ReportMonth>;
+  };
+  /** 데이터가 있는 전체 월 (오름차순) */
+  months: string[];
+  openDays: Record<string, string[]>;
+  classAverages: Record<string, ClassAverage>;
+  /** 날짜("YYYY-MM-DD") → 보정 (이 학생 것만) */
+  corrections: Record<string, ReportCorrection>;
+}
+
+/** 계정 연결 후보 (원장 화면) */
+export interface ReportLinkCandidate {
+  key: string;
+  name: string;
+  seat: string | number | null;
+  grade: string | null;
+  school: string | null;
+  status: string | null;
+  /** 다른 계정에 이미 연결돼 있으면 그 계정 id */
+  linkedProfileId: string | null;
+  /** phone: 학생 휴대폰 번호 일치 / name: 이름 일치 */
+  match: "phone" | "name";
+}

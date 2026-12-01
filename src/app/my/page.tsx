@@ -124,6 +124,20 @@ export default function MyPage() {
 
         <div className="max-w-lg mx-auto px-6 py-8">
 
+          {/* 월간 학습 리포트 (Phase 15) — 활성 재원생만 */}
+          {isActive && profile?.role === "student" && (
+            <Link
+              href="/my/report"
+              className="mb-6 flex items-center justify-between border border-rule bg-white px-4 py-3 hover:border-navy transition-colors duration-200 cursor-pointer"
+            >
+              <span>
+                <span className="block text-body font-bold text-ink">월간 학습 리포트</span>
+                <span className="block text-caption text-muted">순공부시간·출석과 지난달 비교</span>
+              </span>
+              <ChevronRight className="h-4 w-4 text-muted" aria-hidden />
+            </Link>
+          )}
+
           {/* 탭 네비게이션 */}
           <div className="flex border-b border-rule mb-6">
             <button

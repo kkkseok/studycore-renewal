@@ -45,6 +45,8 @@ export const AUDIT_ACTIONS = {
   REPORT_ROSTER_UPLOAD: "report.roster_upload",
   REPORT_CORRECTION_SAVE: "report.correction_save",
   REPORT_CORRECTION_DELETE: "report.correction_delete",
+  REPORT_LINK: "report.link",
+  REPORT_UNLINK: "report.unlink",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];

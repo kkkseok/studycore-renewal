@@ -30,7 +30,7 @@ function topMean(a: number[], frac: number): number {
 }
 
 export function computeMonth(
-  student: ReportStudent,
+  student: Pick<ReportStudent, "key" | "name" | "months">,
   ym: string,
   dataset: Pick<ReportDataset, "openDays">,
   getCorr?: GetCorrection | null

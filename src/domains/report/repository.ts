@@ -152,6 +152,84 @@ export async function deleteCorrection(
   if (error) throw new Error(`보정 삭제 실패: ${error.message}`);
 }
 
+// ── 계정 연결·학생별 조회 (Phase 15 단계 3, 067) ─────────────────────────────
+// 주의: saveReportDataset은 profile_id를 보내지 않는다 — upsert는 보낸 칸만 갱신하므로 연결이 유지된다.
+
+interface RptLinkRow {
+  key: string;
+  name: string;
+  seat: number | null;
+  profile: RosterProfile | null;
+  profile_id: string | null;
+}
+
+/** 연결 후보용 가벼운 목록 (출결 data 제외) */
+export async function getReportLinkRows(supabase: SupabaseClient): Promise<RptLinkRow[]> {
+  const { data, error } = await supabase
+    .from("rpt_students")
+    .select("key, name, seat, profile, profile_id")
+    .returns<RptLinkRow[]>();
+  if (error) throw new Error(`리포트 학생 목록 조회 실패: ${error.message}`);
+  return data ?? [];
+}
+
+/** 계정에 연결된 리포트 학생 (없으면 null) */
+export async function getReportStudentByProfileId(
+  supabase: SupabaseClient,
+  profileId: string
+): Promise<(RptStudentRow & { profile_id: string }) | null> {
+  const { data, error } = await supabase
+    .from("rpt_students")
+    .select("key, name, phone4, seat, phones, profile, data, profile_id")
+    .eq("profile_id", profileId)
+    .maybeSingle<RptStudentRow & { profile_id: string }>();
+  if (error) throw new Error(`리포트 학생 조회 실패: ${error.message}`);
+  return data;
+}
+
+/** 한 학생의 보정: 날짜 → 보정 */
+export async function getCorrectionsByStudent(
+  supabase: SupabaseClient,
+  studentKey: string
+): Promise<Record<string, ReportCorrection>> {
+  const { data, error } = await supabase
+    .from("rpt_corrections")
+    .select("student_key, date, payload")
+    .eq("student_key", studentKey)
+    .returns<RptCorrectionRow[]>();
+  if (error) throw new Error(`리포트 보정 조회 실패: ${error.message}`);
+  const out: Record<string, ReportCorrection> = {};
+  (data ?? []).forEach((row) => {
+    out[row.date] = row.payload;
+  });
+  return out;
+}
+
+/** 연결(profileId) 또는 해제(null). 한 계정은 한 학생에만 (유니크 인덱스) */
+export async function setReportProfileLink(
+  supabase: SupabaseClient,
+  studentKey: string,
+  profileId: string | null
+): Promise<void> {
+  const { data, error } = await supabase
+    .from("rpt_students")
+    .update({ profile_id: profileId })
+    .eq("key", studentKey)
+    .select("key");
+  if (error) {
+    if (error.code === "23505") throw new Error("이 계정은 이미 다른 리포트 학생과 연결돼 있습니다.");
+    throw new Error(`계정 연결 저장 실패: ${error.message}`);
+  }
+  if (!data || data.length === 0) throw new Error("리포트 학생을 찾지 못했습니다. 권한이나 데이터를 확인하세요.");
+}
+
+/** 로그인한 재원생 본인 리포트 (rpt_get_my_report). 연결 전이면 null */
+export async function getMyReport(supabase: SupabaseClient): Promise<unknown> {
+  const { data, error } = await supabase.rpc("rpt_get_my_report");
+  if (error) throw new Error(`리포트 조회 실패: ${error.message}`);
+  return data;
+}
+
 /** 보정값: "학생키|날짜" → 보정 */
 export async function getReportCorrections(
   supabase: SupabaseClient

@@ -56,11 +56,15 @@ export function last4(phone: Cell): string | null {
   return digits.slice(-4);
 }
 
-/** 헤더 검증: 앞 3열(이름·연락처·보호자 연락처)이 명부 양식과 같아야 한다 */
+/**
+ * 헤더 검증: 13열 전부가 명부 양식과 같아야 한다.
+ * 대시보드는 앞 3열만 봤다 — 그래서 열 순서가 다른 명부가 들어가 학년 칸에 학교, 학교 칸에 날짜가
+ * 저장된 적이 있다(2026-12-01 확인). 열 위치로 값을 읽으므로 전부 확인한다.
+ */
 export function validateRosterHeader(rows: Row[]): { ok: true } | { ok: false; error: string } {
   if (!rows || rows.length < 2) return { ok: false, error: "데이터 행이 없습니다." };
   const h = rows[0] || [];
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < ROSTER_HEADERS.length; i++) {
     if (norm(h[i]) !== norm(ROSTER_HEADERS[i])) {
       return {
         ok: false,

@@ -24,6 +24,7 @@ import {
   changeUserStatus,
 } from "@/domains/user/service";
 import { usePhoneFormat, formatPhoneDisplay } from "@/hooks/usePhoneFormat";
+import { MemberReportSection } from "@/components/admin/reports/MemberReportSection";
 
 type MemberFormValues = {
   name: string;
@@ -355,6 +356,13 @@ export default function AdminMemberDetailPage() {
           </div>
         </div>
       </div>
+
+      {/* 학습 리포트 (원장 상담용, Phase 15) — 저장된 회원 정보 기준으로 후보를 찾는다 */}
+      {member.role === "student" && (
+        <div className="mt-6">
+          <MemberReportSection member={{ id: member.id, name: member.name, phone: member.phone }} />
+        </div>
+      )}
 
       {/* 상태 변경 모달 */}
       <ConfirmModal
