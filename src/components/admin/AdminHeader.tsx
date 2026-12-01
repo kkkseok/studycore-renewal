@@ -86,6 +86,8 @@ export function getAdminCrumbs(pathname: string): Crumb[] {
     crumbs.push({ label: DETAIL_TITLES[section] ?? "상세", href: `${base}/${first}` });
     if (second === "consult") {
       crumbs.push({ label: "상담 기록", href: `${base}/${first}/consult` });
+    } else if (second === "report") {
+      crumbs.push({ label: "상담 화면", href: `${base}/${first}/report` });
     }
   }
   return crumbs;

@@ -6,6 +6,7 @@ import { AttendanceUploadCard } from "@/components/admin/reports/AttendanceUploa
 import { RosterUploadCard } from "@/components/admin/reports/RosterUploadCard";
 import { CheckoutFlagList } from "@/components/admin/reports/CheckoutFlagList";
 import { ReportSendCard } from "@/components/admin/reports/ReportSendCard";
+import { AccountLinkCard } from "@/components/admin/reports/AccountLinkCard";
 import { ymLabel } from "@/components/admin/reports/ExcelPicker";
 import { createBrowserClient } from "@/lib/supabase/client";
 import { logger } from "@/lib/logger";
@@ -36,6 +37,14 @@ export default function AdminReportsPage() {
   useEffect(() => {
     void load(); // eslint-disable-line react-hooks/set-state-in-effect -- 첫 진입 조회
   }, [load]);
+
+  // 다른 화면에서 #account-link·#checkout으로 들어오면, 데이터가 그려진 뒤 그 칸으로 이동
+  const ready = !!dataset;
+  useEffect(() => {
+    if (!ready || !window.location.hash) return;
+    const t = setTimeout(() => document.querySelector(window.location.hash)?.scrollIntoView(), 300);
+    return () => clearTimeout(t);
+  }, [ready]);
 
   const handleCorrectionChanged = (key: string, date: string, c: ReportCorrection | null) => {
     setCorrections((prev) => {
@@ -85,6 +94,8 @@ export default function AdminReportsPage() {
         corrections={corrections}
         onCorrectionChanged={handleCorrectionChanged}
       />
+
+      <AccountLinkCard />
 
       <ReportSendCard dataset={dataset} />
     </div>

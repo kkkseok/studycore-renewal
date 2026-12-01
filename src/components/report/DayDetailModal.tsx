@@ -2,11 +2,18 @@
 
 import { BaseModal } from "@/components/common/BaseModal";
 import type { ComputedDay } from "@/domains/report/model";
-import { DOW, dowOf, fmtHM, minsFrom6 } from "./format";
+import { DOW, dowOf, fmtClock, fmtHM, minsFrom6 } from "./format";
 
 const AUTO = new Set(["자동퇴장", "미복귀"]);
 /** 타임라인 범위: 06:00 ~ 익일 01:00 (19시간) */
 const SPAN_MIN = 1140;
+/** 눈금: 06시부터 몇 분 뒤인지 → 실제 위치에 놓는다 */
+const TICKS: [string, number][] = [
+  ["06시", 0],
+  ["12시", 360],
+  ["18시", 720],
+  ["24시", 1080],
+];
 
 /** 일자 상세: 순공부·체류·외출, 입퇴장 구간 (대시보드 일자 모달과 같은 내용) */
 export function DayDetailModal({
@@ -58,7 +65,7 @@ export function DayDetailModal({
           <div className="flex justify-between">
             <dt className="text-muted">첫 입장 / 마지막 퇴장</dt>
             <dd className="tabular-nums text-ink">
-              {day.firstIn || "-"} ~ {day.lastOut || "-"}
+              {fmtClock(day.firstIn)} ~ {fmtClock(day.lastOut)}
             </dd>
           </div>
           <div className="flex justify-between">
@@ -81,7 +88,7 @@ export function DayDetailModal({
                 return (
                   <li key={i} className="flex justify-between text-caption tabular-nums">
                     <span className={study ? "text-navy" : "text-muted"}>
-                      {study ? "공부" : "외출"} {a.clock} → {b.clock}
+                      {study ? "공부" : "외출"} {fmtClock(a.clock)} → {fmtClock(b.clock)}
                     </span>
                     <span className="text-ink">{fmtHM(b.sec - a.sec)}</span>
                   </li>
@@ -104,7 +111,7 @@ export function DayDetailModal({
                 >
                   <div className="flex justify-between text-body tabular-nums">
                     <span className="text-ink">
-                      {s.in || "-"} → {s.out || "-"}
+                      {fmtClock(s.in)} → {fmtClock(s.out)}
                     </span>
                     <span className="font-medium text-navy">
                       {s.provisional ? `임시 ${fmtHM(s.totalSec)}` : `순 ${fmtHM(s.netSec)}`}
@@ -122,6 +129,9 @@ export function DayDetailModal({
                   </p>
                   {inM != null && outM != null && outM > inM && (
                     <div className="mt-2">
+                      <p className="mb-0.5 text-caption text-muted">
+                        머문 시간대{s.outings ? " · 외출 포함" : ""}
+                      </p>
                       <div className="relative h-2 bg-stone">
                         <div
                           className={`absolute inset-y-0 ${warn ? "bg-[var(--color-status-warning)]" : "bg-teal"}`}
@@ -131,11 +141,16 @@ export function DayDetailModal({
                           }}
                         />
                       </div>
-                      <div className="mt-0.5 flex justify-between text-caption text-muted">
-                        <span>06시</span>
-                        <span>12시</span>
-                        <span>18시</span>
-                        <span>24시</span>
+                      <div className="relative mt-0.5 h-4 text-caption text-muted">
+                        {TICKS.map(([label, min]) => (
+                          <span
+                            key={label}
+                            className="absolute -translate-x-1/2 whitespace-nowrap first:translate-x-0 last:-translate-x-full"
+                            style={{ left: `${(min / SPAN_MIN) * 100}%` }}
+                          >
+                            {label}
+                          </span>
+                        ))}
                       </div>
                     </div>
                   )}

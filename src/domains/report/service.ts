@@ -4,6 +4,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import * as reportRepo from "./repository";
+import * as userService from "@/domains/user/service";
 import { computeClassAverages, computeMonth } from "./calc/aggregate";
 import { assignPhones, mergeDatasets } from "./calc/ingest";
 import { applyRosterToDataset, type RosterRecord } from "./calc/roster";
@@ -14,6 +15,8 @@ import type {
   ClassAverage,
   ComputedMonth,
   GetCorrection,
+  LinkBoard,
+  LinkBoardAccount,
   ReportAudience,
   ReportCorrection,
   ReportDataset,
@@ -317,23 +320,108 @@ export async function getLinkCandidates(
   member: { id: string; name: string; phone: string | null }
 ): Promise<ReportLinkCandidate[]> {
   const rows = await reportRepo.getReportLinkRows(supabase);
-  const phone = digits(member.phone);
-  const toCandidate = (r: (typeof rows)[number], match: "phone" | "name"): ReportLinkCandidate => ({
+  return matchCandidates(rows, member);
+}
+
+const last4Of = (v: string | null | undefined) => {
+  const d = digits(v);
+  return d.length >= 4 ? d.slice(-4) : null;
+};
+
+function toCandidate(r: reportRepo.RptLinkRow, match: ReportLinkCandidate["match"]): ReportLinkCandidate {
+  return {
     key: r.key,
     name: r.name,
     seat: r.seat,
     grade: r.profile?.grade ?? null,
     school: r.profile?.school ?? null,
     status: r.profile?.status ?? null,
+    phoneLast4: last4Of(r.profile?.phoneStudent),
     linkedProfileId: r.profile_id,
     match,
-  });
+  };
+}
+
+/** 번호 일치 → 이름 일치 순. 이 계정에 이미 연결된 학생은 뺀다 */
+function matchCandidates(
+  rows: reportRepo.RptLinkRow[],
+  member: { id: string; name: string; phone: string | null }
+): ReportLinkCandidate[] {
+  const phone = digits(member.phone);
   const byPhone = phone.length >= 10 ? rows.filter((r) => digits(r.profile?.phoneStudent) === phone) : [];
   const phoneKeys = new Set(byPhone.map((r) => r.key));
   const byName = rows.filter((r) => r.name === member.name.trim() && !phoneKeys.has(r.key));
   return [...byPhone.map((r) => toCandidate(r, "phone")), ...byName.map((r) => toCandidate(r, "name"))].filter(
     (c) => c.linkedProfileId !== member.id
   );
+}
+
+/**
+ * 일괄 연결 화면 (/admin/reports "계정 연결"). 원장이 주 1회~월 1회 몰아서 연결한다(인터뷰 2026-12-01).
+ * 활성 재원생 계정만 — 학생 본인 화면(rpt_get_my_report)이 활성 계정에서만 열리므로.
+ */
+export async function getLinkBoard(supabase: SupabaseClient): Promise<LinkBoard> {
+  const [rows, { students }] = await Promise.all([
+    reportRepo.getReportLinkRows(supabase),
+    userService.getStudentsByStatus(supabase, "active", 1000),
+  ]);
+  const byProfile = new Map(rows.filter((r) => r.profile_id).map((r) => [r.profile_id as string, r]));
+  const toAccount = (p: (typeof students)[number]): LinkBoardAccount => ({
+    id: p.id,
+    name: p.name,
+    phoneLast4: last4Of(p.phone),
+    school: p.school ?? null,
+    grade: p.grade ?? null,
+  });
+  const unlinked: LinkBoard["unlinked"] = [];
+  const linked: LinkBoard["linked"] = [];
+  students
+    .slice()
+    .sort((a, b) => a.name.localeCompare(b.name, "ko"))
+    .forEach((p) => {
+      const row = byProfile.get(p.id);
+      if (row) linked.push({ account: toAccount(p), student: toCandidate(row, "manual") });
+      else
+        unlinked.push({
+          account: toAccount(p),
+          candidates: matchCandidates(rows, { id: p.id, name: p.name, phone: p.phone ?? null }).filter(
+            (c) => !c.linkedProfileId
+          ),
+        });
+    });
+  const freeStudents = rows
+    .filter((r) => !r.profile_id)
+    .map((r) => toCandidate(r, "manual"))
+    .sort((a, b) => a.name.localeCompare(b.name, "ko"));
+  return { unlinked, linked, freeStudents };
+}
+
+/** 아무 계정에도 연결 안 된 명부 학생 (후보가 없을 때 직접 찾기) */
+export async function getFreeReportStudents(supabase: SupabaseClient): Promise<ReportLinkCandidate[]> {
+  const rows = await reportRepo.getReportLinkRows(supabase);
+  return rows
+    .filter((r) => !r.profile_id)
+    .map((r) => toCandidate(r, "manual"))
+    .sort((a, b) => a.name.localeCompare(b.name, "ko"));
+}
+
+/** 여러 명 연결. 하나씩 저장하고 실패한 것만 돌려준다(한 계정 한 학생 규칙은 DB가 막음) */
+export async function linkReportStudents(
+  supabase: SupabaseClient,
+  pairs: { studentKey: string; profileId: string }[]
+): Promise<{ linked: number; failed: { profileId: string; error: string }[] }> {
+  let linked = 0;
+  const failed: { profileId: string; error: string }[] = [];
+  for (const p of pairs) {
+    try {
+      await reportRepo.setReportProfileLink(supabase, p.studentKey, p.profileId);
+      void audit(supabase, AUDIT_ACTIONS.REPORT_LINK, undefined, p.profileId);
+      linked++;
+    } catch (e) {
+      failed.push({ profileId: p.profileId, error: errorText(e, "연결하지 못했습니다.") });
+    }
+  }
+  return { linked, failed };
 }
 
 export async function linkReportStudent(

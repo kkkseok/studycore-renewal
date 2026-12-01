@@ -59,7 +59,7 @@ export function CheckoutFlagList({
   }, [flags, term, sort, showDone]);
 
   return (
-    <section>
+    <section id="checkout" className="scroll-mt-16">
       <h2 className="mb-1 text-subhead font-bold text-ink">퇴실 미체크 확인</h2>
       <p className="mb-3 text-caption text-muted">
         퇴실을 찍지 않아 자동퇴장된 날입니다. 출입 기록으로 보정하면 리포트의 순공부시간이 실제 값으로 바뀝니다.

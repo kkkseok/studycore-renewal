@@ -194,7 +194,7 @@ export function ReportSendCard({ dataset }: { dataset: ReportDataset }) {
       <AdminToolbar
         actions={
           <Button size="sm" onClick={() => setConfirmOpen(true)} disabled={sending || toSend === 0 || !records}>
-            {sending ? "보내는 중…" : `${toSend}건 보내기`}
+            {sending ? "보내는 중…" : `전체 미발송 ${toSend}건 보내기`}
           </Button>
         }
       >
@@ -261,7 +261,7 @@ export function ReportSendCard({ dataset }: { dataset: ReportDataset }) {
         onClose={() => setConfirmOpen(false)}
         onConfirm={send}
         title={`${ymLabel(month)} 리포트를 보낼까요?`}
-        description={`${toSend}건을 알림톡으로 보냅니다(알림톡이 안 되면 문자). 보낸 뒤에는 취소할 수 없습니다.`}
+        description={`검색과 관계없이 ${ymLabel(month)} 전체에서 아직 받지 않은 ${toSend}건(실패분 포함)을 알림톡으로 보냅니다. 알림톡이 안 되면 문자로 갑니다. 보낸 뒤에는 취소할 수 없습니다.`}
         confirmText="보내기"
       />
       <ConfirmModal

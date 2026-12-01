@@ -158,7 +158,7 @@ export async function deleteCorrection(
 // ── 계정 연결·학생별 조회 (Phase 15 단계 3, 067) ─────────────────────────────
 // 주의: saveReportDataset은 profile_id를 보내지 않는다 — upsert는 보낸 칸만 갱신하므로 연결이 유지된다.
 
-interface RptLinkRow {
+export interface RptLinkRow {
   key: string;
   name: string;
   seat: number | null;

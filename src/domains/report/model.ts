@@ -215,8 +215,28 @@ export interface ReportLinkCandidate {
   grade: string | null;
   school: string | null;
   status: string | null;
+  /** 명부 학생 번호 끝 4자리 (계정 번호와 대조용) */
+  phoneLast4: string | null;
   /** 다른 계정에 이미 연결돼 있으면 그 계정 id */
   linkedProfileId: string | null;
-  /** phone: 학생 휴대폰 번호 일치 / name: 이름 일치 */
-  match: "phone" | "name";
+  /** phone: 학생 휴대폰 번호 일치 / name: 이름 일치 / manual: 원장이 명부에서 직접 찾음 */
+  match: "phone" | "name" | "manual";
+}
+
+/** 일괄 연결 화면의 홈페이지 계정 (활성 재원생) */
+export interface LinkBoardAccount {
+  id: string;
+  name: string;
+  phoneLast4: string | null;
+  school: string | null;
+  grade: number | null;
+}
+
+export interface LinkBoard {
+  /** 아직 연결 안 된 계정 + 후보(번호 일치 → 이름 일치, 다른 계정에 연결된 학생 제외) */
+  unlinked: { account: LinkBoardAccount; candidates: ReportLinkCandidate[] }[];
+  /** 연결된 계정 ↔ 명부 학생 */
+  linked: { account: LinkBoardAccount; student: ReportLinkCandidate }[];
+  /** 아무 계정에도 연결 안 된 명부 학생 (직접 찾기용) */
+  freeStudents: ReportLinkCandidate[];
 }
