@@ -9,6 +9,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { sendAlimtalk, ALIMTALK_TEMPLATES } from "../_shared/alimtalk.ts";
 import { sendBulkSMSSameMessage } from "../_shared/sms.ts";
 import { corsHeaders, handleCors } from "../_shared/cors.ts";
+import { rejectUnlessServiceRole } from "../_shared/auth.ts";
 import { logNotificationsBatch, NotificationLogEntry } from "../_shared/notification-logger.ts";
 
 interface Recipient {
@@ -30,6 +31,10 @@ interface SendRequest {
 serve(async (req: Request) => {
   const corsResponse = handleCors(req);
   if (corsResponse) return corsResponse;
+
+  // 서버(service_role)만 호출 가능 — 공개 anon 키로 문자를 보내지 못하게
+  const unauthorized = rejectUnlessServiceRole(req);
+  if (unauthorized) return unauthorized;
 
   try {
     const body: SendRequest = await req.json();

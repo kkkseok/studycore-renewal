@@ -13,6 +13,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { sendSMS } from "../_shared/sms.ts";
 import { sendAlimtalk, ALIMTALK_TEMPLATES } from "../_shared/alimtalk.ts";
 import { corsHeaders, handleCors } from "../_shared/cors.ts";
+import { rejectUnlessServiceRole } from "../_shared/auth.ts";
 import {
   hasRecentGuideSent,
   logNotification,
@@ -42,6 +43,10 @@ serve(async (req: Request) => {
   // CORS 처리
   const corsResponse = handleCors(req);
   if (corsResponse) return corsResponse;
+
+  // 서버(service_role)만 호출 가능 — 공개 anon 키로 문자를 보내지 못하게
+  const unauthorized = rejectUnlessServiceRole(req);
+  if (unauthorized) return unauthorized;
 
   try {
     const body: ConsultNotifyRequest = await req.json();

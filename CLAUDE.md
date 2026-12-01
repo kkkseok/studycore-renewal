@@ -244,6 +244,8 @@ e2e/                   E2E 테스트 (Playwright) — helpers, fixtures, tests/{
 
 추가 규칙:
 - Supabase 스키마 변경 시 `supabase/migrations/`에 SQL 파일 추가
+- SECURITY DEFINER 함수를 만들면 `SET search_path = public`을 두고, `REVOKE EXECUTE ... FROM PUBLIC, anon, authenticated` 뒤 필요한 역할에만 GRANT한다. 기본값은 공개 키로 누구나 실행이다(064에서 원장 계정 탈취 경로로 확인됨)
+- 새 Edge Function은 맨 앞에서 `rejectUnlessServiceRole(req)`(`_shared/auth.ts`)를 호출한다. 함수 입구(verify_jwt)는 공개 anon 키도 통과시킨다
 - 새 도메인 추가 시 `src/domains/CLAUDE.md`의 도메인 테이블도 업데이트
 - 에러를 사용자에게 보고만 하지 말 것. 원인 분석 → 수정 → 재검증까지 완료
 

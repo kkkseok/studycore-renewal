@@ -10,6 +10,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sendSMS } from "../_shared/sms.ts";
 import { sendAlimtalk, ALIMTALK_TEMPLATES } from "../_shared/alimtalk.ts";
 import { corsHeaders, handleCors } from "../_shared/cors.ts";
+import { rejectUnlessServiceRole } from "../_shared/auth.ts";
 import { logNotificationsBatch, NotificationLogEntry } from "../_shared/notification-logger.ts";
 
 interface QuestionNotifyRequest {
@@ -22,6 +23,10 @@ serve(async (req: Request) => {
   // CORS 처리
   const corsResponse = handleCors(req);
   if (corsResponse) return corsResponse;
+
+  // 서버(service_role)만 호출 가능 — 공개 anon 키로 문자를 보내지 못하게
+  const unauthorized = rejectUnlessServiceRole(req);
+  if (unauthorized) return unauthorized;
 
   try {
     const body: QuestionNotifyRequest = await req.json();

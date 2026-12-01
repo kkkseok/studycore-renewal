@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse, after } from "next/server";
-import { createAdminClient, createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/server";
 import {
   submitConsultation,
   notifyConsultationCreated,
@@ -20,7 +20,8 @@ export async function POST(request: NextRequest) {
     // 0. Rate Limiting (Supabase 테이블 기반)
     const forwarded = request.headers.get("x-forwarded-for");
     const ip = forwarded?.split(",")[0]?.trim() || "unknown";
-    const rateClient = await createClient();
+    // check_rate_limit은 service_role 전용(064) — 공개 키로 남의 IP 카운터를 조작하지 못하게
+    const rateClient = await createAdminClient();
     const rateLimitResult = await checkRateLimitDB(
       rateClient,
       `consult:${ip}`,

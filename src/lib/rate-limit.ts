@@ -111,7 +111,7 @@ export const STAFF_CREATE_RATE_LIMIT: RateLimitConfig = {
  * - RPC `check_rate_limit`(SECURITY DEFINER) 호출.
  * - RPC 실패 시 fail-open(요청 허용) — 가용성 우선.
  *
- * @param supabase - server/anon client 모두 가능 (RPC가 SECURITY DEFINER)
+ * @param supabase - service_role 클라이언트(createAdminClient). RPC가 service_role 전용(064)
  * @param identifier - 고유 식별자 (e.g. "create-staff:1.2.3.4")
  * @param config - 한도/윈도우
  */

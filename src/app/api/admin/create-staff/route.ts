@@ -37,8 +37,9 @@ export async function POST(request: NextRequest) {
     // 0. Rate Limiting (Supabase 테이블 기반 — 분산 환경에서도 일관)
     const forwarded = request.headers.get("x-forwarded-for");
     const ip = forwarded?.split(",")[0]?.trim() || "unknown";
+    // check_rate_limit은 service_role 전용(064)
     const rateLimitResult = await checkRateLimitDB(
-      supabase,
+      getAdminClient(),
       `create-staff:${ip}`,
       STAFF_CREATE_RATE_LIMIT
     );
