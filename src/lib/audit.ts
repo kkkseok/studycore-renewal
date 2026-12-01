@@ -39,6 +39,12 @@ export const AUDIT_ACTIONS = {
   CONSULTATION_REOPEN: "consultation.reopen",
   CONSULTATION_LINK: "consultation.link",
   CONSULTATION_DELETE: "consultation.delete",
+
+  // 월간 학습 리포트 (Phase 15)
+  REPORT_ATTENDANCE_UPLOAD: "report.attendance_upload",
+  REPORT_ROSTER_UPLOAD: "report.roster_upload",
+  REPORT_CORRECTION_SAVE: "report.correction_save",
+  REPORT_CORRECTION_DELETE: "report.correction_delete",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -51,6 +57,7 @@ export const AUDIT_RESOURCES = {
   BLOG: "blog",
   SETTINGS: "settings",
   CONSULTATION: "consultation",
+  REPORT: "report",
 } as const;
 
 export type AuditResource = (typeof AUDIT_RESOURCES)[keyof typeof AUDIT_RESOURCES];

@@ -24,6 +24,7 @@ const SECTION_TITLES: Record<string, string> = {
   settings: "설정",
   kakao: "알림톡 발송",
   meal: "도시락 관리",
+  reports: "학습 리포트",
 };
 
 /** /admin/{section}/new */

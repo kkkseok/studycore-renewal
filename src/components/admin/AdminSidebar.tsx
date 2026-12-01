@@ -19,6 +19,7 @@ import {
   X,
   Image as ImageIcon,
   Megaphone,
+  BarChart3,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useUserStore } from "@/stores/useUserStore";
@@ -83,6 +84,7 @@ const navGroups: NavGroup[] = [
         assistantOnly: true,
       },
       { label: "공지", href: "/admin/notices", icon: Bell },
+      { label: "학습 리포트", href: "/admin/reports", icon: BarChart3 },
     ],
   },
   {

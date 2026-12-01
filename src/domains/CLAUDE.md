@@ -19,7 +19,7 @@ service.ts    → 비즈니스 로직
 - Client 측: `createClient()` 또는 별칭 `createBrowserClient()` (lib/supabase/client.ts)
 - RLS 우회: `createAdminClient()` — async (lib/supabase/server.ts)
 
-## 도메인 목록 (16개)
+## 도메인 목록 (17개)
 | 도메인 | 핵심 엔티티 | 비고 |
 |--------|------------|------|
 | user | UserProfile, UserRole, UserStatus | 인증/권한 중심 |
@@ -38,6 +38,7 @@ service.ts    → 비즈니스 로직
 | space | Space | 공간 소개 슬라이더 (어드민 동적 관리) |
 | landing | Landing | 광고 랜딩 HTML 동적 등록 → `/landing/[slug]` Route Handler 서빙. slug=`consultations.source` |
 | search | — | 통합 검색 |
+| report | ReportStudent, ReportDataset, ComputedMonth | 월간 학습 리포트(Phase 15). `rpt_*` 표를 studycore-dashboard와 공유. 집계·엑셀 처리 순수 로직은 `calc/`(대시보드 이식본) — 규칙을 바꾸면 `TZ=Asia/Seoul node scripts/report-parity.cjs`로 대시보드와 결과 비교. 병행 기간에는 결과가 같아야 한다 |
 
 ## 새 도메인 추가 시
 1. `src/domains/[name]/` 하위에 model.ts, repository.ts, service.ts 생성
