@@ -38,7 +38,7 @@ service.ts    → 비즈니스 로직
 | space | Space | 공간 소개 슬라이더 (어드민 동적 관리) |
 | landing | Landing | 광고 랜딩 HTML 동적 등록 → `/landing/[slug]` Route Handler 서빙. slug=`consultations.source` |
 | search | — | 통합 검색 |
-| report | ReportStudent, ReportDataset, ComputedMonth | 월간 학습 리포트(Phase 15). `rpt_*` 표를 studycore-dashboard와 공유. 집계·엑셀 처리 순수 로직은 `calc/`(대시보드 이식본) — 규칙을 바꾸면 `TZ=Asia/Seoul node scripts/report-parity.cjs`로 대시보드와 결과 비교. 병행 기간에는 결과가 같아야 한다 |
+| report | ReportStudent, ReportDataset, ComputedMonth | 월간 학습 리포트(Phase 15). `rpt_*` 표를 studycore-dashboard와 공유. 집계·엑셀 처리 순수 로직은 `calc/`(대시보드 이식본) — 규칙을 바꾸면 `TZ=Asia/Seoul node scripts/report-parity.cjs`로 대시보드와 결과 비교. 병행 기간에는 결과가 같아야 한다. 예외: `calc/month-start.ts`(월초 1일 정오 전 기록 제외)는 홈페이지에만 있는 업로드 전처리라 비교 대상이 아니다. 출결 반영은 같은 월을 통째로 바꾸므로, 월 일부만 든 파일은 저장된 그 월을 덮어쓴다 |
 
 ## 새 도메인 추가 시
 1. `src/domains/[name]/` 하위에 model.ts, repository.ts, service.ts 생성

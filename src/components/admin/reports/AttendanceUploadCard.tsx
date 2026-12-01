@@ -6,11 +6,17 @@ import { ConfirmModal } from "@/components/admin/ConfirmModal";
 import { useToast } from "@/components/common/Toast";
 import { createBrowserClient } from "@/lib/supabase/client";
 import { buildFromRows } from "@/domains/report/calc/ingest";
+import { trimMonthStartCarryover, type MonthStartTrim } from "@/domains/report/calc/month-start";
 import { applyAttendanceUpload } from "@/domains/report/service";
 import type { BuildResult, ReportDataset, Row } from "@/domains/report/model";
 import { ExcelPicker, PreviewStat, ymLabel } from "./ExcelPicker";
 
 type Built = Extract<BuildResult, { ok: true }>;
+
+/** "2026-11-01 12:00" → "11월 1일 12시" */
+function cutoffLabel(c: string): string {
+  return `${Number(c.slice(5, 7))}월 ${Number(c.slice(8, 10))}일 ${Number(c.slice(11, 13))}시`;
+}
 
 /** 출결 엑셀 업로드 → 미리보기 → 반영 (대시보드 "출결 엑셀 업로드"와 같은 흐름) */
 export function AttendanceUploadCard({
@@ -23,19 +29,23 @@ export function AttendanceUploadCard({
 }) {
   const { toast } = useToast();
   const [built, setBuilt] = useState<Built | null>(null);
+  const [trim, setTrim] = useState<MonthStartTrim | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const handleRows = (rows: Row[]) => {
     setError("");
-    const result = buildFromRows(rows);
+    const trimmed = trimMonthStartCarryover(rows);
+    const result = buildFromRows(trimmed.rows);
     if (!result.ok) {
       setBuilt(null);
+      setTrim(null);
       setError(result.error);
       return;
     }
     setBuilt(result);
+    setTrim(trimmed.cutoff ? trimmed : null);
   };
 
   const existing = new Set(dataset.months);
@@ -76,6 +86,13 @@ export function AttendanceUploadCard({
             <PreviewStat value={built.summary.rowCount} label="기록 수" />
             <PreviewStat value={built.summary.autoCount} label="퇴실 미체크" warn={built.summary.autoCount > 0} />
           </div>
+          {trim?.cutoff && (
+            <p className="text-body text-ink">
+              <span className="font-medium">월초 정리</span> · {cutoffLabel(trim.cutoff)} 전 기록 {trim.dropped}건은
+              전월 자정 이후 기록과 겹쳐 반영하지 않습니다.
+              {trim.carried > 0 && ` 그 시각에 공부 중이던 ${trim.carried}명은 ${cutoffLabel(trim.cutoff)} 입장으로 셉니다.`}
+            </p>
+          )}
           {newMonths.length > 0 && (
             <p className="text-body text-ink">
               <span className="font-medium">새로 추가</span> · {newMonths.map(ymLabel).join(", ")}

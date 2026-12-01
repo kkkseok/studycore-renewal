@@ -26,10 +26,10 @@ export const INGEST_HEADERS = [
 ];
 const AUTO: Record<string, 1> = { 자동퇴장: 1, 미복귀: 1 };
 
-const IN_EVENTS: Record<string, 1> = { 입장: 1, 재입장: 1 };
+export const IN_EVENTS: Record<string, 1> = { 입장: 1, 재입장: 1 };
 /** 자리 비움 = 제외('이동'도 제외) */
-const BREAK_EVENTS: Record<string, 1> = { 외출: 1, 이동: 1 };
-const CLOSE_EVENTS: Record<string, 1> = { 퇴장: 1, "퇴장(강제퇴장)": 1 };
+export const BREAK_EVENTS: Record<string, 1> = { 외출: 1, 이동: 1 };
+export const CLOSE_EVENTS: Record<string, 1> = { 퇴장: 1, "퇴장(강제퇴장)": 1 };
 
 function toSec(t: Cell): number | null {
   if (t === null || t === undefined || t === "-" || t === "") return null;
@@ -82,7 +82,7 @@ function digitsOnly(v: Cell): string {
 }
 
 /** 이벤트 '시간' 파싱: "YYYY-MM-DD HH:MM:SS" 문자열 / Date / Excel serial */
-function parseTS(v: Cell): Date | null {
+export function parseTS(v: Cell): Date | null {
   if (v instanceof Date) return isNaN(v.getTime()) ? null : v;
   if (typeof v === "number") {
     // Excel serial → 로컬 Date 보정
