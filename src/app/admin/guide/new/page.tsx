@@ -58,17 +58,18 @@ export default function AdminGuideNewPage() {
       <div className="flex items-center gap-3">
         <Link
           href={`/admin/guide?type=${sectionType}`}
-          className="text-muted hover:text-ink transition-colors duration-200 cursor-pointer"
+          className="flex items-center gap-1 text-secondary text-muted hover:text-ink transition-colors duration-200 cursor-pointer"
         >
-          <ArrowLeft className="h-5 w-5" />
+          <ArrowLeft className="h-4 w-4" aria-hidden />
+          목록으로
         </Link>
-        <h1 className="font-serif text-fluid-h2 font-bold text-ink">
+        <span className="text-secondary text-ink">
           {sectionType === "onboarding"
             ? "조교 온보딩"
             : sectionType === "manual"
               ? "재원생 매뉴얼"
-              : "안내 템플릿"} — 새 섹션
-        </h1>
+              : "안내 템플릿"}
+        </span>
       </div>
 
       <GuideSectionForm

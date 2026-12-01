@@ -423,3 +423,13 @@
 .cta-fill-navy::before {
   background-color: var(--color-navy);
 }
+
+/* ── 어드민 가독성 보정 (src/app/admin/layout.tsx의 .admin-ui 안에서만 적용) ──
+   업무 화면은 날짜·학년·상태 같은 보조 정보를 계속 읽어야 하므로 보조 글씨는 12px 이상,
+   회색은 흰 배경 대비 4.5:1 이상(#666 = 5.7:1, stone 배경 5.2:1)으로 둔다. 공개 페이지는 그대로.
+   :where()로 감싸 특이도를 원래 유틸리티와 같게 유지 → hover:·focus: 변형이 그대로 우선한다 */
+@layer utilities {
+  :where(.admin-ui) .text-muted { color: #666666; }
+  :where(.admin-ui) .text-caption,
+  :where(.admin-ui) .text-label { font-size: 0.75rem; }
+}

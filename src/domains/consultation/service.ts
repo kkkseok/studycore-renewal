@@ -206,6 +206,49 @@ export async function getConsultationTabCounts(
   ) as Record<ConsultationTab, number>;
 }
 
+/** 이번 주 월요일(KST) YYYY-MM-DD */
+function weekStartKST(today: string): string {
+  const [y, m, d] = today.split("-").map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  // getUTCDay: 일 0 ~ 토 6 → 월요일까지 거슬러 올라갈 일수
+  const back = (date.getUTCDay() + 6) % 7;
+  date.setUTCDate(date.getUTCDate() - back);
+  return date.toISOString().slice(0, 10);
+}
+
+/**
+ * 대시보드 상담 요약: 할 일·첫 연락 전·이번 주(월요일부터) 문의·등록
+ */
+export async function getConsultationDashboardSummary(supabase: SupabaseClient): Promise<{
+  todo: number;
+  firstContactPending: number;
+  weekInquiries: number;
+  weekEnrolled: number;
+  weekStart: string;
+}> {
+  const today = todayKST();
+  const weekStart = weekStartKST(today);
+  // 종료 시각은 timestamptz → 월요일 0시 KST
+  const weekStartIso = `${weekStart}T00:00:00+09:00`;
+  const [todo, firstContactPending, weekInquiries, weekEnrolled] = await Promise.all([
+    consultationRepo.countConsultationsByTab(supabase, "todo", today),
+    consultationRepo.countConsultations(supabase, { status: "new" }),
+    consultationRepo.countConsultations(supabase, { inquiredFrom: weekStart }),
+    consultationRepo.countConsultations(supabase, {
+      outcome: "enrolled",
+      closedFrom: weekStartIso,
+    }),
+  ]);
+  return { todo, firstContactPending, weekInquiries, weekEnrolled, weekStart };
+}
+
+/**
+ * 할 일 건수만 (사이드바 배지용)
+ */
+export async function getConsultationTodoCount(supabase: SupabaseClient): Promise<number> {
+  return consultationRepo.countConsultationsByTab(supabase, "todo", todayKST());
+}
+
 /** 감사 로그 (실패해도 본 작업을 막지 않음) */
 async function audit(
   supabase: SupabaseClient,

@@ -3,7 +3,8 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { MessageSquare, Pin, Image as ImageIcon } from "lucide-react";
+import { Pin, Image as ImageIcon } from "lucide-react";
+import { AdminSelect, AdminToolbar, ToolbarCount, listStyles } from "@/components/admin/AdminList";
 import { QuestionStatusBadge } from "@/components/admin/StatusBadge";
 import { Pagination } from "@/components/common/Pagination";
 import { createBrowserClient } from "@/lib/supabase/client";
@@ -69,75 +70,85 @@ function AdminQuestionsContent() {
   }, [status, page]);
 
   return (
-    <div className="space-y-6">
-      {/* 상단 */}
-      <div className="flex flex-wrap items-center gap-3 md:gap-4">
-        <p className="text-muted">총 {total}개</p>
-
-        <select
+    <div>
+      <AdminToolbar>
+        <ToolbarCount>총 {total}개</ToolbarCount>
+        <AdminSelect
+          aria-label="답변 상태"
           value={status}
           onChange={(e) => handleStatusChange(e.target.value as FilterStatus)}
-          className="h-9 md:h-10 border border-rule bg-white px-3 text-body focus:border-navy focus:outline-none cursor-pointer"
         >
           <option value="all">모든 상태</option>
-          <option value="pending">미답변</option>
+          <option value="pending">답변 대기</option>
           <option value="answered">답변 완료</option>
-        </select>
-      </div>
+        </AdminSelect>
+      </AdminToolbar>
 
-      {/* 질문 목록 */}
-      <div className="space-y-3 md:space-y-4">
+      {/* 질문 목록: 한 줄에 제목·본문 첫 줄, 오른쪽에 작성자·시각. 답변 대기만 배지로 표시 */}
+      <div className={listStyles.panel}>
         {isLoading ? (
-          <div className="border border-rule bg-white py-12 text-center">
-            <p className="text-muted">로딩 중...</p>
-          </div>
+          <p className={listStyles.empty}>불러오는 중...</p>
         ) : questions.length === 0 ? (
-          <div className="border border-rule bg-white py-12 text-center">
-            <MessageSquare className="mx-auto h-12 w-12 text-muted" />
-            <p className="mt-4 text-muted">질문이 없습니다.</p>
-          </div>
+          <p className={listStyles.empty}>
+            {status === "pending" ? "답변을 기다리는 질문이 없습니다." : "질문이 없습니다."}
+          </p>
         ) : (
-          questions.map((question) => (
-            <Link
-              key={question.id}
-              href={`/admin/questions/${question.id}`}
-              className="block border border-rule bg-white p-4 md:p-6 transition-colors hover:bg-stone/50"
-            >
-              <div className="mb-2 flex flex-wrap items-center gap-2 md:gap-3">
-                <QuestionStatusBadge status={question.status} size="sm" />
-                {question.is_pinned && (
-                  <span className="flex items-center gap-1 text-caption text-teal font-medium">
-                    <Pin size={12} />
-                    고정
-                  </span>
-                )}
-                {((question.attachments && question.attachments.length > 0) ||
-                  (question.image_urls && question.image_urls.length > 0)) && (
-                  <span className="flex items-center gap-1 text-caption text-muted">
-                    <ImageIcon size={12} />
-                    {(question.attachments || question.image_urls)!.length}
-                  </span>
-                )}
-                <span className="text-body text-muted">
-                  {question.author?.name || "알 수 없음"}
-                </span>
-                <span className="text-body text-muted ml-auto">
-                  {formatDateTime(question.created_at)}
-                </span>
-              </div>
-              <h3 className="mb-1 font-medium text-ink line-clamp-1">{question.title}</h3>
-              <p className="line-clamp-2 text-body text-muted">{question.content}</p>
-            </Link>
-          ))
+          <ul>
+            {questions.map((question) => {
+              const fileCount =
+                question.attachments?.length || question.image_urls?.length || 0;
+              return (
+                <li key={question.id} className="border-b border-rule last:border-b-0">
+                  <Link
+                    href={`/admin/questions/${question.id}`}
+                    className="flex items-start justify-between gap-4 px-4 py-3 hover:bg-stone transition-colors duration-200 cursor-pointer"
+                  >
+                    <span className="min-w-0">
+                      <span className="flex items-center gap-1.5">
+                        {question.status === "pending" && (
+                          <QuestionStatusBadge status="pending" size="sm" />
+                        )}
+                        {question.is_pinned && (
+                          <Pin className="h-3.5 w-3.5 shrink-0 text-teal-dark" aria-label="고정" />
+                        )}
+                        <span className="truncate text-body font-medium text-ink">
+                          {question.title}
+                        </span>
+                        {fileCount > 0 && (
+                          <span className="flex shrink-0 items-center gap-0.5 text-caption text-muted">
+                            <ImageIcon className="h-3.5 w-3.5" aria-label="첨부" />
+                            {fileCount}
+                          </span>
+                        )}
+                      </span>
+                      <span className="mt-0.5 block truncate text-secondary text-muted">
+                        {question.content}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-right">
+                      <span className="block text-secondary text-ink">
+                        {question.author?.name || "알 수 없음"}
+                      </span>
+                      <span className="block text-caption text-muted tabular-nums">
+                        {formatDateTime(question.created_at)}
+                      </span>
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </div>
 
       {/* 페이지네이션 */}
-      <Pagination
-        currentPage={page}
-        totalPages={totalPages}
-        onPageChange={handlePageChange}
-      />
+      <div className="mt-4">
+        <Pagination
+          currentPage={page}
+          totalPages={totalPages}
+          onPageChange={handlePageChange}
+        />
+      </div>
     </div>
   );
 }

@@ -2,24 +2,24 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { StatusBadge } from "@/components/admin/StatusBadge";
+import {
+  AdminSearchInput,
+  AdminSelect,
+  AdminToolbar,
+  RowDeleteButton,
+  ToolbarCount,
+  listStyles,
+  rowLinkProps,
+} from "@/components/admin/AdminList";
 import { ConfirmModal } from "@/components/admin/ConfirmModal";
-import { Skeleton, Pagination } from "@/components/common";
+import { Badge, Button, Skeleton, Pagination } from "@/components/common";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { getBlogList, deleteBlog, publishBlog, unpublishBlog } from "@/domains/blog/service";
 import type { BlogPostWithAuthor } from "@/domains/blog/model";
 import { useToast } from "@/components/common/Toast";
-import {
-  Plus,
-  Search,
-  Eye,
-  EyeOff,
-  Pencil,
-  Trash2,
-  ExternalLink,
-  Filter,
-} from "lucide-react";
+import { formatDateShort } from "@/lib/utils";
+import { Plus, Eye, EyeOff, ExternalLink } from "lucide-react";
 
 export default function AdminBlogPage() {
   const router = useRouter();
@@ -97,176 +97,121 @@ export default function AdminBlogPage() {
   const totalPages = Math.ceil(total / pageSize);
 
   return (
-    <div className="space-y-6">
-      {/* 상단 액션 */}
-      <div className="flex flex-col sm:flex-row gap-4 justify-between">
-        {/* 검색 */}
-        <form onSubmit={handleSearch} className="flex gap-2 flex-1 max-w-md">
-          <div className="relative flex-1">
-            <Search
-              size={16}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-muted"
-            />
-            <input
-              type="text"
-              placeholder="제목 또는 내용 검색..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 border border-rule text-body focus:border-navy focus:outline-none"
-            />
-          </div>
-          <button
-            type="submit"
-            className="px-4 py-2 bg-navy text-white text-body font-medium hover:bg-navy-d transition-colors"
-          >
-            검색
-          </button>
-        </form>
-
-        <div className="flex gap-2">
-          {/* 필터 */}
-          <div className="relative">
-            <Filter
-              size={16}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-muted"
-            />
-            <select
-              value={filter}
-              onChange={(e) => {
-                setFilter(e.target.value as "all" | "published" | "draft");
-                setPage(1);
-              }}
-              className="pl-10 pr-8 py-2 border border-rule text-body focus:border-navy focus:outline-none appearance-none bg-white"
-            >
-              <option value="all">전체</option>
-              <option value="published">발행됨</option>
-              <option value="draft">임시저장</option>
-            </select>
-          </div>
-
-          {/* 새 포스트 */}
-          <Link
-            href="/admin/blog/new"
-            className="flex items-center gap-2 px-4 py-2 bg-teal text-white text-body font-medium hover:bg-teal-d transition-colors"
-          >
-            <Plus size={16} />
-            새 포스트
+    <div>
+      <AdminToolbar
+        actions={
+          <Link href="/admin/blog/new">
+            <Button variant="primary" size="sm">
+              <Plus className="mr-1.5 h-4 w-4" aria-hidden />
+              새 포스트
+            </Button>
           </Link>
-        </div>
-      </div>
+        }
+      >
+        <ToolbarCount>총 {total}건</ToolbarCount>
+        {/* Enter로 검색 */}
+        <form onSubmit={handleSearch} className="w-full sm:w-auto" role="search">
+          <AdminSearchInput
+            value={search}
+            onChange={setSearch}
+            placeholder="제목 또는 내용 검색"
+          />
+        </form>
+        <AdminSelect
+          aria-label="발행 상태"
+          value={filter}
+          onChange={(e) => {
+            setFilter(e.target.value as "all" | "published" | "draft");
+            setPage(1);
+          }}
+        >
+          <option value="all">모든 상태</option>
+          <option value="published">발행됨</option>
+          <option value="draft">임시저장</option>
+        </AdminSelect>
+      </AdminToolbar>
 
       {/* 포스트 목록 */}
-      <div className="bg-white border border-rule overflow-x-auto">
-        {/* 테이블 헤더 */}
-        <div className="grid grid-cols-[1fr_100px_120px_120px] gap-4 px-4 py-3 border-b border-rule bg-stone text-secondary font-medium text-muted min-w-[640px]">
+      <div className={listStyles.panel}>
+        <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] sm:grid-cols-[minmax(0,1fr)_72px_96px_120px] gap-4 border-b border-rule bg-stone px-4 py-2 text-caption text-muted">
           <div>제목</div>
-          <div className="text-center">상태</div>
-          <div className="text-center">작성일</div>
-          <div className="text-center">액션</div>
+          <div>상태</div>
+          <div className="hidden sm:block">작성일</div>
+          <div className="sr-only sm:not-sr-only sm:text-right">관리</div>
         </div>
 
-        {/* 테이블 본문 */}
         {isLoading ? (
-          <div className="divide-y divide-rule">
+          <div>
             {Array.from({ length: 5 }).map((_, i) => (
               <div
                 key={i}
-                className="grid grid-cols-[1fr_100px_120px_120px] gap-4 px-4 py-4 min-w-[640px]"
+                className="grid grid-cols-[minmax(0,1fr)_auto_auto] sm:grid-cols-[minmax(0,1fr)_72px_96px_120px] gap-4 border-b border-rule px-4 py-3 last:border-b-0"
               >
                 <Skeleton className="h-5 w-3/4" />
-                <Skeleton className="h-5 w-16 mx-auto" />
-                <Skeleton className="h-5 w-20 mx-auto" />
-                <Skeleton className="h-5 w-20 mx-auto" />
+                <Skeleton className="h-5 w-12" />
+                <Skeleton className="hidden h-5 w-20 sm:block" />
+                <Skeleton className="h-5 w-20" />
               </div>
             ))}
           </div>
         ) : posts.length === 0 ? (
-          <div className="text-center py-12 text-muted">
-            <p>등록된 포스트가 없습니다.</p>
-            <Link
-              href="/admin/blog/new"
-              className="inline-flex items-center gap-2 mt-4 text-teal hover:text-teal-d transition-colors duration-200"
-            >
-              <Plus size={16} />
-              첫 포스트 작성하기
-            </Link>
+          <div className={listStyles.empty}>
+            <p>{search || filter !== "all" ? "조건에 맞는 포스트가 없습니다." : "등록된 포스트가 없습니다."}</p>
           </div>
         ) : (
-          <div className="divide-y divide-rule">
+          <div>
             {posts.map((post) => (
               <div
                 key={post.id}
-                className="grid grid-cols-[1fr_100px_120px_120px] gap-4 px-4 py-4 items-center hover:bg-stone/50 transition-colors cursor-pointer min-w-[640px]"
-                onClick={() => router.push(`/admin/blog/${post.id}/edit`)}
+                className="grid grid-cols-[minmax(0,1fr)_auto_auto] sm:grid-cols-[minmax(0,1fr)_72px_96px_120px] items-center gap-4 border-b border-rule px-4 py-2.5 last:border-b-0 cursor-pointer hover:bg-stone transition-colors duration-200"
+                {...rowLinkProps(() => router.push(`/admin/blog/${post.id}/edit`))}
               >
-                {/* 제목 */}
-                <div>
-                  <p className="text-reading font-medium text-ink line-clamp-1">
-                    {post.title}
-                  </p>
+                <div className="min-w-0">
+                  <p className="truncate text-body font-medium text-ink">{post.title}</p>
                   {post.tags.length > 0 && (
-                    <div className="flex gap-1 mt-1">
-                      {post.tags.slice(0, 3).map((tag) => (
-                        <span
-                          key={tag}
-                          className="text-caption px-1.5 py-0.5 bg-stone text-muted"
-                        >
-                          {tag}
-                        </span>
-                      ))}
-                    </div>
+                    <p className="truncate text-caption text-muted">
+                      {post.tags.slice(0, 3).join(" · ")}
+                    </p>
                   )}
                 </div>
 
-                {/* 상태 */}
-                <div className="text-center">
-                  <StatusBadge
-                    status={post.is_published ? "active" : "pending"}
-                    labels={{
-                      active: "발행됨",
-                      pending: "임시저장",
-                    }}
-                  />
-                </div>
+                {/* 기본값(발행됨)은 생략하고 임시저장만 표시 */}
+                <span>{!post.is_published && <Badge variant="neutral">임시저장</Badge>}</span>
 
-                {/* 작성일 */}
-                <div className="text-center text-secondary text-muted">
-                  {new Date(post.created_at).toLocaleDateString("ko-KR")}
-                </div>
+                <span className="hidden text-secondary text-muted tabular-nums sm:block">
+                  {formatDateShort(post.created_at)}
+                </span>
 
-                {/* 액션 */}
-                <div className="flex items-center justify-center gap-1" onClick={(e) => e.stopPropagation()}>
+                <div
+                  className="flex items-center justify-end"
+                  onClick={(e) => e.stopPropagation()}
+                  onKeyDown={(e) => e.stopPropagation()}
+                >
                   {post.is_published && (
                     <Link
                       href={`/blog/${post.slug}`}
                       target="_blank"
-                      className="p-2 text-muted hover:text-navy transition-colors"
-                      title="미리보기"
+                      className="p-1.5 text-muted hover:text-navy transition-colors duration-200 cursor-pointer"
+                      aria-label="홈페이지에서 보기"
+                      title="홈페이지에서 보기"
                     >
-                      <ExternalLink size={16} />
+                      <ExternalLink className="h-4 w-4" aria-hidden />
                     </Link>
                   )}
                   <button
+                    type="button"
                     onClick={() => handleTogglePublish(post)}
-                    className="p-2 text-muted hover:text-navy transition-colors"
+                    className="p-1.5 text-muted hover:text-navy transition-colors duration-200 cursor-pointer"
+                    aria-label={post.is_published ? "발행 취소" : "발행"}
                     title={post.is_published ? "발행 취소" : "발행"}
                   >
-                    {post.is_published ? <EyeOff size={16} /> : <Eye size={16} />}
+                    {post.is_published ? (
+                      <EyeOff className="h-4 w-4" aria-hidden />
+                    ) : (
+                      <Eye className="h-4 w-4" aria-hidden />
+                    )}
                   </button>
-                  <Link
-                    href={`/admin/blog/${post.id}/edit`}
-                    className="p-2 text-muted hover:text-navy transition-colors"
-                    title="수정"
-                  >
-                    <Pencil size={16} />
-                  </Link>
-                  <button
-                    onClick={() => setDeleteTarget(post)}
-                    className="p-2 text-muted hover:text-red-500 transition-colors"
-                    title="삭제"
-                  >
-                    <Trash2 size={16} />
-                  </button>
+                  <RowDeleteButton onClick={() => setDeleteTarget(post)} />
                 </div>
               </div>
             ))}
@@ -276,7 +221,9 @@ export default function AdminBlogPage() {
 
       {/* 페이지네이션 */}
       {totalPages > 1 && (
-        <Pagination currentPage={page} totalPages={totalPages} onPageChange={setPage} />
+        <div className="mt-4">
+          <Pagination currentPage={page} totalPages={totalPages} onPageChange={setPage} />
+        </div>
       )}
 
       {/* 삭제 확인 모달 */}

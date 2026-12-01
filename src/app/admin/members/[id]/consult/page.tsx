@@ -132,7 +132,7 @@ export default function AdminMemberConsultPage() {
             회원 상세로
           </Link>
           {member && (
-            <span className="font-serif text-subhead font-bold text-ink">
+            <span className="text-subhead font-bold text-ink">
               {member.name} 상담 기록
             </span>
           )}
@@ -147,7 +147,7 @@ export default function AdminMemberConsultPage() {
       {/* 상담 기록 작성 폼 */}
       {showForm && (
         <div className="border border-rule bg-white p-6">
-          <h3 className="mb-4 font-serif text-subhead font-bold text-ink">
+          <h3 className="mb-4 text-subhead font-bold text-ink">
             새 상담 기록
           </h3>
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">

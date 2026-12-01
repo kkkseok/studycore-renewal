@@ -53,11 +53,12 @@ export function formatDate(date: string | Date): string {
  */
 export function formatDateShort(date: string | Date): string {
   const target = new Date(date);
+  // "2025. 03. 15." → "2025.03.15" (끝의 점 제거)
   return target.toLocaleDateString("ko-KR", {
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).replace(/\. /g, ".").replace(".", "");
+  }).replace(/\. /g, ".").replace(/\.$/, "");
 }
 
 /**

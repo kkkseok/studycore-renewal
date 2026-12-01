@@ -194,7 +194,7 @@ export default function AdminMemberDetailPage() {
         {/* 기본 정보 */}
         <div className="lg:col-span-2 space-y-6">
           <form onSubmit={handleSubmit(onSubmit)} className="border border-rule bg-white p-6">
-            <h2 className="mb-4 font-serif text-subhead font-bold text-ink">
+            <h2 className="mb-4 text-subhead font-bold text-ink">
               기본 정보
             </h2>
             <div className="grid gap-4 sm:grid-cols-2">
@@ -283,7 +283,7 @@ export default function AdminMemberDetailPage() {
         <div className="space-y-6">
           {/* 계정 상태 */}
           <div className="border border-rule bg-white p-6">
-            <h2 className="mb-4 font-serif text-subhead font-bold text-ink">
+            <h2 className="mb-4 text-subhead font-bold text-ink">
               계정 상태
             </h2>
             <div className="mb-4 flex items-center gap-3">
@@ -333,7 +333,7 @@ export default function AdminMemberDetailPage() {
 
           {/* 가입 정보 */}
           <div className="border border-rule bg-white p-6">
-            <h2 className="mb-4 font-serif text-subhead font-bold text-ink">
+            <h2 className="mb-4 text-subhead font-bold text-ink">
               가입 정보
             </h2>
             <dl className="space-y-3 text-body">

@@ -1,314 +1,327 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { ArrowRight } from "lucide-react";
 import {
-  Users,
-  MessageSquare,
-  UserPlus,
-  ArrowRight,
-  Phone,
-} from "lucide-react";
-import { AdminCard, AdminCardGrid } from "@/components/admin/AdminCard";
-import { StatusBadge, QuestionStatusBadge } from "@/components/admin/StatusBadge";
+  diffDays,
+  displayName,
+  shortDate,
+  toKSTDate,
+} from "@/components/admin/consultations/labels";
+import {
+  getConsultationDashboardSummary,
+  getConsultationList,
+} from "@/domains/consultation/service";
+import { todayKST, type ConsultationListItem } from "@/domains/consultation/model";
+import type { QuestionWithAuthor } from "@/domains/question/model";
+import { getQuestionList } from "@/domains/question/service";
+import type { Profile } from "@/domains/user/model";
+import { getStudentsByStatus } from "@/domains/user/service";
+import { formatPhoneDisplay } from "@/hooks/usePhoneFormat";
 import { createBrowserClient } from "@/lib/supabase/client";
 import { formatDistanceToNow } from "@/lib/utils";
-import { formatPhoneDisplay } from "@/hooks/usePhoneFormat";
 
-interface DashboardStats {
-  newConsultations: number;
-  pendingMembers: number;
-  pendingQuestions: number;
-  activeStudents: number;
-}
+/** 이 일수 이상 연락이 없으면 강조 (상담 목록과 같은 기준) */
+const STALE_DAYS = 7;
+const LIST_SIZE = 5;
 
-interface RecentItem {
-  id: string;
-  title: string;
-  subtitle: string;
-  date: string;
-  status?: string;
+interface DashboardData {
+  consultation: Awaited<ReturnType<typeof getConsultationDashboardSummary>>;
+  todoItems: ConsultationListItem[];
+  pendingQuestions: QuestionWithAuthor[];
+  pendingQuestionTotal: number;
+  pendingStudents: Profile[];
+  pendingStudentTotal: number;
+  activeStudentTotal: number;
 }
 
 export default function AdminDashboardPage() {
   const supabase = createBrowserClient();
-  const [stats, setStats] = useState<DashboardStats>({
-    newConsultations: 0,
-    pendingMembers: 0,
-    pendingQuestions: 0,
-    activeStudents: 0,
-  });
-  const [recentConsultations, setRecentConsultations] = useState<RecentItem[]>([]);
-  const [recentQuestions, setRecentQuestions] = useState<RecentItem[]>([]);
-  const [recentMembers, setRecentMembers] = useState<RecentItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [data, setData] = useState<DashboardData | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
 
-  useEffect(() => {
-    async function fetchDashboardData() {
-      try {
-        // 통계 조회
-        const [
-          { count: newConsultCount },
-          { count: pendingMemberCount },
-          { count: pendingQuestionCount },
-          { count: activeStudentCount },
-        ] = await Promise.all([
-          supabase
-            .from("consultations")
-            .select("*", { count: "exact", head: true })
-            .eq("status", "new"),
-          supabase
-            .from("profiles")
-            .select("*", { count: "exact", head: true })
-            .eq("status", "pending"),
-          supabase
-            .from("questions")
-            .select("*", { count: "exact", head: true })
-            .eq("status", "pending"),
-          supabase
-            .from("profiles")
-            .select("*", { count: "exact", head: true })
-            .eq("role", "student")
-            .eq("status", "active"),
-        ]);
-
-        setStats({
-          newConsultations: newConsultCount || 0,
-          pendingMembers: pendingMemberCount || 0,
-          pendingQuestions: pendingQuestionCount || 0,
-          activeStudents: activeStudentCount || 0,
-        });
-
-        // 최근 상담 신청
-        const { data: consultations } = await supabase
-          .from("consultations")
-          .select("id, name, phone, created_at, status")
-          .order("created_at", { ascending: false })
-          .limit(5);
-
-        setRecentConsultations(
-          (consultations || []).map((c) => ({
-            id: c.id,
-            title: c.name || "이름 미상",
-            subtitle: formatPhoneDisplay(c.phone),
-            date: c.created_at,
-            status: c.status,
-          }))
-        );
-
-        // 최근 질문
-        const { data: questions } = await supabase
-          .from("questions")
-          .select("id, title, created_at, status, author:profiles!author_id(name)")
-          .order("created_at", { ascending: false })
-          .limit(5);
-
-        setRecentQuestions(
-          (questions || []).map((q) => {
-            const author = q.author as unknown as { name: string } | null;
-            return {
-              id: q.id,
-              title: q.title,
-              subtitle: author?.name || "알 수 없음",
-              date: q.created_at,
-              status: q.status,
-            };
-          })
-        );
-
-        // 최근 가입 신청
-        const { data: members } = await supabase
-          .from("profiles")
-          .select("id, name, school, created_at, status")
-          .eq("role", "student")
-          .order("created_at", { ascending: false })
-          .limit(5);
-
-        setRecentMembers(
-          (members || []).map((m) => ({
-            id: m.id,
-            title: m.name,
-            subtitle: m.school || "학교 미입력",
-            date: m.created_at,
-            status: m.status,
-          }))
-        );
-      } catch (error) {
-        console.error("대시보드 데이터 로드 실패:", error);
-      } finally {
-        setIsLoading(false);
-      }
+  const load = useCallback(async () => {
+    setLoadFailed(false);
+    try {
+      const [consultation, todo, questions, pending, active] = await Promise.all([
+        getConsultationDashboardSummary(supabase),
+        getConsultationList(supabase, { tab: "todo", page: 1, pageSize: LIST_SIZE }),
+        getQuestionList(supabase, { status: "pending", page: 1, pageSize: LIST_SIZE }),
+        getStudentsByStatus(supabase, "pending", LIST_SIZE),
+        getStudentsByStatus(supabase, "active", 1),
+      ]);
+      if (!questions.success) throw new Error(questions.error);
+      setData({
+        consultation,
+        todoItems: todo.consultations,
+        pendingQuestions: questions.questions,
+        pendingQuestionTotal: questions.total,
+        pendingStudents: pending.students,
+        pendingStudentTotal: pending.total,
+        activeStudentTotal: active.total,
+      });
+    } catch (error) {
+      console.error("대시보드 데이터 로드 실패:", error);
+      setLoadFailed(true);
     }
-
-    fetchDashboardData();
   }, [supabase]);
 
-  if (isLoading) {
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (loadFailed) {
     return (
-      <div className="space-y-6">
-        <AdminCardGrid>
-          {[...Array(4)].map((_, i) => (
-            <div
-              key={i}
-              className="h-32 animate-pulse border border-rule bg-white"
-            />
-          ))}
-        </AdminCardGrid>
+      <div className="border border-rule bg-white px-4 py-10 text-center">
+        <p className="text-body text-ink">대시보드를 불러오지 못했습니다.</p>
+        <button
+          type="button"
+          onClick={() => void load()}
+          className="mt-3 border border-rule px-3 py-1.5 text-secondary text-ink hover:border-navy transition-colors duration-200 cursor-pointer"
+        >
+          다시 불러오기
+        </button>
       </div>
     );
   }
 
+  if (!data) {
+    return (
+      <div className="space-y-4" aria-busy="true" aria-label="불러오는 중">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="h-24 animate-pulse border border-rule bg-white" />
+          ))}
+        </div>
+        <div className="grid gap-4 lg:grid-cols-3">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="h-64 animate-pulse border border-rule bg-white" />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  const { consultation } = data;
+  const today = todayKST();
+
   return (
-    <div className="space-y-8">
-      {/* 통계 카드 */}
-      <AdminCardGrid>
-        <AdminCard
-          title="신규 상담"
-          value={stats.newConsultations}
-          description="처리 대기 중"
-          icon={Phone}
+    <div className="space-y-4">
+      {/* 오늘 할 일: 누르면 해당 목록으로 */}
+      <section aria-label="오늘 할 일" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatTile
+          href="/admin/consultations"
+          label="연락할 상담"
+          value={consultation.todo}
+          note={
+            consultation.firstContactPending > 0
+              ? `첫 연락 전 ${consultation.firstContactPending}건`
+              : "오늘까지 연락할 문의"
+          }
         />
-        <AdminCard
-          title="승인 대기"
-          value={stats.pendingMembers}
-          description="가입 신청"
-          icon={UserPlus}
+        <StatTile
+          href="/admin/members?status=pending"
+          label="승인 대기"
+          value={data.pendingStudentTotal}
+          note={`활성 재원생 ${data.activeStudentTotal}명`}
         />
-        <AdminCard
-          title="미답변 질문"
-          value={stats.pendingQuestions}
-          description="답변 대기 중"
-          icon={MessageSquare}
+        <StatTile
+          href="/admin/questions?status=pending"
+          label="답변 대기 질문"
+          value={data.pendingQuestionTotal}
+          note="재원생 질문"
         />
-        <AdminCard
-          title="총 재원생"
-          value={stats.activeStudents}
-          description="활성 계정"
-          icon={Users}
+        <StatTile
+          href="/admin/consultations"
+          label="이번 주 문의"
+          value={consultation.weekInquiries}
+          note={`등록 ${consultation.weekEnrolled}건 · ${shortDate(consultation.weekStart)}(월)부터`}
         />
-      </AdminCardGrid>
+      </section>
 
-      {/* 최근 활동 */}
-      <div className="grid gap-6 lg:grid-cols-3">
-        {/* 최근 상담 신청 */}
-        <RecentActivityCard
-          title="최근 상담 신청"
-          icon={Phone}
-          items={recentConsultations}
-          linkHref="/admin/consultations"
-          linkText="전체 보기"
-          emptyText="상담 신청이 없습니다"
-          renderStatus={(status) => (
-            <span
-              className={
-                status === "new"
-                  ? "text-caption text-orange-600"
-                  : status === "contacted"
-                  ? "text-caption text-blue-600"
-                  : "text-caption text-green-600"
+      <div className="grid gap-4 lg:grid-cols-3">
+        <ListCard
+          title="연락할 상담"
+          total={consultation.todo}
+          href="/admin/consultations"
+          emptyText="연락할 문의가 없습니다."
+        >
+          {data.todoItems.map((item) => {
+            const due = describeDue(item, today);
+            return (
+              <ListRow
+                key={item.id}
+                href={`/admin/consultations?id=${item.id}`}
+                title={displayName(item.name)}
+                meta={[item.grade, formatPhoneDisplay(item.phone)].filter(Boolean).join(" · ")}
+                aside={
+                  <span
+                    className={`text-caption ${
+                      due.urgent ? "text-[var(--color-status-error)]" : "text-muted"
+                    }`}
+                  >
+                    {due.text}
+                  </span>
+                }
+              />
+            );
+          })}
+        </ListCard>
+
+        <ListCard
+          title="답변 대기 질문"
+          total={data.pendingQuestionTotal}
+          href="/admin/questions?status=pending"
+          emptyText="답변을 기다리는 질문이 없습니다."
+        >
+          {data.pendingQuestions.map((q) => (
+            <ListRow
+              key={q.id}
+              href={`/admin/questions/${q.id}`}
+              title={q.title}
+              meta={q.author?.name ?? ""}
+              aside={
+                <span className="text-caption text-muted">{formatDistanceToNow(q.created_at)}</span>
               }
-            >
-              {status === "new"
-                ? "신규"
-                : status === "contacted"
-                ? "연락함"
-                : "완료"}
-            </span>
-          )}
-        />
-
-        {/* 최근 질문 */}
-        <RecentActivityCard
-          title="최근 질문"
-          icon={MessageSquare}
-          items={recentQuestions}
-          linkHref="/admin/questions"
-          linkText="전체 보기"
-          emptyText="질문이 없습니다"
-          renderStatus={(status) => (
-            <QuestionStatusBadge
-              status={status as "pending" | "answered"}
-              size="sm"
             />
-          )}
-        />
+          ))}
+        </ListCard>
 
-        {/* 최근 가입 신청 */}
-        <RecentActivityCard
-          title="최근 가입 신청"
-          icon={UserPlus}
-          items={recentMembers}
-          linkHref="/admin/members"
-          linkText="전체 보기"
-          emptyText="가입 신청이 없습니다"
-          renderStatus={(status) => (
-            <StatusBadge
-              status={status as "pending" | "active" | "inactive"}
-              size="sm"
+        <ListCard
+          title="승인 대기 회원"
+          total={data.pendingStudentTotal}
+          href="/admin/members?status=pending"
+          emptyText="승인을 기다리는 회원이 없습니다."
+        >
+          {data.pendingStudents.map((m) => (
+            <ListRow
+              key={m.id}
+              href={`/admin/members/${m.id}`}
+              title={m.name ?? ""}
+              meta={m.school ?? ""}
+              aside={
+                <span className="text-caption text-muted">{formatDistanceToNow(m.created_at)}</span>
+              }
             />
-          )}
-        />
+          ))}
+        </ListCard>
       </div>
     </div>
   );
 }
 
-interface RecentActivityCardProps {
-  title: string;
-  icon: typeof Users;
-  items: RecentItem[];
-  linkHref: string;
-  linkText: string;
-  emptyText: string;
-  renderStatus: (status: string) => React.ReactNode;
+/** 상담 한 건이 얼마나 밀렸는지: 조치일 지남 > 마지막 연락(없으면 문의) 후 경과일 */
+function describeDue(item: ConsultationListItem, today: string): { text: string; urgent: boolean } {
+  if (item.next_action_at) {
+    const late = diffDays(item.next_action_at, today);
+    if (late > 0) return { text: `조치일 ${late}일 지남`, urgent: true };
+    if (late === 0) return { text: "오늘 조치", urgent: false };
+  }
+  const lastContact = item.last_contact_at ? toKSTDate(item.last_contact_at) : null;
+  const elapsed = diffDays(lastContact ?? item.inquired_at, today);
+  const base = lastContact ? "연락" : "문의";
+  return {
+    text: elapsed <= 0 ? `오늘 ${base}` : `${base} 후 ${elapsed}일`,
+    urgent: elapsed >= STALE_DAYS,
+  };
 }
 
-function RecentActivityCard({
-  title,
-  icon: Icon,
-  items,
-  linkHref,
-  linkText,
-  emptyText,
-  renderStatus,
-}: RecentActivityCardProps) {
+function StatTile({
+  href,
+  label,
+  value,
+  note,
+}: {
+  href: string;
+  label: string;
+  value: number;
+  note: string;
+}) {
   return (
-    <div className="border border-rule bg-white">
-      <div className="flex items-center justify-between border-b border-rule px-4 py-3">
-        <div className="flex items-center gap-2">
-          <Icon className="h-5 w-5 text-navy" />
-          <h3 className="font-medium text-ink">{title}</h3>
-        </div>
+    <Link
+      href={href}
+      className="group block border border-rule bg-white px-4 py-3.5 hover:border-navy transition-colors duration-200 cursor-pointer"
+    >
+      <p className="flex items-center justify-between text-secondary text-muted">
+        {label}
+        <ArrowRight
+          className="h-3.5 w-3.5 text-rule group-hover:text-navy transition-colors duration-200"
+          aria-hidden
+        />
+      </p>
+      <p
+        className={`mt-1 text-fluid-h2 font-bold leading-heading tabular-nums ${
+          value > 0 ? "text-ink" : "text-muted"
+        }`}
+      >
+        {value}
+      </p>
+      <p className="mt-1 truncate text-caption text-muted">{note}</p>
+    </Link>
+  );
+}
+
+function ListCard({
+  title,
+  total,
+  href,
+  emptyText,
+  children,
+}: {
+  title: string;
+  total: number;
+  href: string;
+  emptyText: string;
+  children: React.ReactNode[];
+}) {
+  return (
+    <section className="border border-rule bg-white" aria-label={title}>
+      <div className="flex items-center justify-between border-b border-rule px-4 py-2.5">
+        <h2 className="text-body font-bold text-ink">
+          {title}
+          <span className="ml-1.5 font-normal text-muted tabular-nums">{total}</span>
+        </h2>
         <Link
-          href={linkHref}
-          className="flex items-center gap-1 text-body text-teal hover:underline"
+          href={href}
+          className="flex items-center gap-1 text-secondary text-teal-dark hover:text-navy transition-colors duration-200 cursor-pointer"
         >
-          {linkText}
-          <ArrowRight className="h-4 w-4" />
+          전체 보기
+          <ArrowRight className="h-3.5 w-3.5" aria-hidden />
         </Link>
       </div>
-      <div className="divide-y divide-rule">
-        {items.length === 0 ? (
-          <p className="px-4 py-8 text-center text-muted">{emptyText}</p>
-        ) : (
-          items.map((item) => (
-            <div key={item.id} className="flex items-center justify-between px-4 py-3">
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-body font-medium text-ink">
-                  {item.title}
-                </p>
-                <p className="text-caption text-muted">{item.subtitle}</p>
-              </div>
-              <div className="flex flex-col items-end gap-1">
-                {item.status && renderStatus(item.status)}
-                <span className="text-caption text-muted">
-                  {formatDistanceToNow(item.date)}
-                </span>
-              </div>
-            </div>
-          ))
-        )}
-      </div>
-    </div>
+      {children.length === 0 ? (
+        <p className="px-4 py-8 text-center text-secondary text-muted">{emptyText}</p>
+      ) : (
+        <ul className="divide-y divide-rule">{children}</ul>
+      )}
+    </section>
+  );
+}
+
+function ListRow({
+  href,
+  title,
+  meta,
+  aside,
+}: {
+  href: string;
+  title: string;
+  meta: string;
+  aside: React.ReactNode;
+}) {
+  return (
+    <li>
+      <Link
+        href={href}
+        className="flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-stone transition-colors duration-200 cursor-pointer"
+      >
+        <span className="min-w-0">
+          <span className="block truncate text-body font-medium text-ink">{title}</span>
+          {meta && <span className="block truncate text-caption text-muted">{meta}</span>}
+        </span>
+        <span className="shrink-0 whitespace-nowrap">{aside}</span>
+      </Link>
+    </li>
   );
 }

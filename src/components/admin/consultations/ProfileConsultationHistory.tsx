@@ -43,7 +43,7 @@ export function ProfileConsultationHistory({ profileId }: { profileId: string })
   return (
     <section className="space-y-3">
       <div className="flex items-baseline justify-between gap-3">
-        <h3 className="font-serif text-subhead font-bold text-ink">등록 전 문의</h3>
+        <h3 className="text-subhead font-bold text-ink">등록 전 문의</h3>
         <Link
           href="/admin/consultations"
           className="text-caption text-muted hover:text-ink transition-colors duration-200 cursor-pointer"

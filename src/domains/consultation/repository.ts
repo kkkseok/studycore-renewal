@@ -175,6 +175,33 @@ export async function countConsultationsByTab(
 }
 
 /**
+ * 조건별 건수 (대시보드 요약용). 조건은 모두 AND
+ */
+export async function countConsultations(
+  supabase: SupabaseClient,
+  filters: {
+    status?: Consultation["status"];
+    outcome?: NonNullable<Consultation["outcome"]>;
+    /** 문의일(YYYY-MM-DD) 이후 */
+    inquiredFrom?: string;
+    /** 종료 시각(ISO) 이후 */
+    closedFrom?: string;
+  }
+): Promise<number> {
+  let query = supabase.from("consultations").select("id", { count: "exact", head: true });
+  if (filters.status) query = query.eq("status", filters.status);
+  if (filters.outcome) query = query.eq("outcome", filters.outcome);
+  if (filters.inquiredFrom) query = query.gte("inquired_at", filters.inquiredFrom);
+  if (filters.closedFrom) query = query.gte("closed_at", filters.closedFrom);
+
+  const { count, error } = await query;
+  if (error) {
+    throw new Error(`상담 건수 조회 실패: ${error.message}`);
+  }
+  return count ?? 0;
+}
+
+/**
  * 상담 상세 조회
  */
 export async function getConsultationById(

@@ -14,6 +14,7 @@ import {
   type CreateProfileInput,
   type UpdateProfileInput,
   type ChangePasswordInput,
+  type Profile,
   type UserServiceResult,
 } from "./model";
 import * as userRepo from "./repository";
@@ -236,6 +237,22 @@ export async function changeUserStatus(
           : "상태 변경 중 오류가 발생했습니다.",
     };
   }
+}
+
+/**
+ * 재원생 목록·건수 (대시보드용: 승인 대기 명단, 활성 인원)
+ */
+export async function getStudentsByStatus(
+  supabase: SupabaseClient,
+  status: "pending" | "active" | "inactive",
+  limit: number
+): Promise<{ students: Profile[]; total: number }> {
+  const { data, count } = await userRepo.getProfiles(supabase, {
+    role: "student",
+    status,
+    limit,
+  });
+  return { students: data, total: count };
 }
 
 /**

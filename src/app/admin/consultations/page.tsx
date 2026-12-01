@@ -15,13 +15,14 @@ import {
   stateLabel,
   toKSTDate,
 } from "@/components/admin/consultations/labels";
+import { setConsultationTodoCount } from "@/hooks/useConsultationTodoCount";
+import { formatPhoneDisplay } from "@/hooks/usePhoneFormat";
 import {
   getConsultation,
   getConsultationList,
   getConsultationTabCounts,
 } from "@/domains/consultation/service";
 import {
-  CONSULT_TYPE_LABELS,
   INFLOW_LABELS,
   INTAKE_CHANNEL_LABELS,
   todayKST,
@@ -52,15 +53,13 @@ const PAGE_SIZE = 20;
 /** 이 일수 이상 연락이 없으면 강조 (엑셀 대장의 "7일+ 미처리") */
 const STALE_DAYS = 7;
 
-/** 다음 조치일 표시: 지났으면 강조 */
+/** 다음 조치일 표시: 지났으면 강조. 조치일이 없는 연락함 건은 비워 둔다 (할 일 탭에 있다는 것 자체가 표시) */
 function NextAction({ item, today }: { item: ConsultationListItem; today: string }) {
-  if (item.status === "done") return <span className="text-muted">-</span>;
+  if (item.status === "done") return null;
   if (!item.next_action_at) {
-    return (
-      <span className="text-[var(--color-status-warning)]">
-        {item.status === "new" ? "첫 연락 필요" : "조치일 없음"}
-      </span>
-    );
+    return item.status === "new" ? (
+      <span className="text-[var(--color-status-warning)]">첫 연락 필요</span>
+    ) : null;
   }
   const late = diffDays(item.next_action_at, today);
   return (
@@ -112,6 +111,7 @@ export default function AdminConsultationsPage() {
         setItems(list.consultations);
         setTotal(list.total);
         setCounts(tabCounts);
+        setConsultationTodoCount(tabCounts.todo);
       } catch {
         if (seq !== fetchSeq.current) return;
         // 범위를 벗어난 페이지 요청은 서버가 오류(416)로 답한다 → 첫 페이지에서 다시 조회
@@ -193,6 +193,16 @@ export default function AdminConsultationsPage() {
     }
   };
 
+  // 대시보드 등에서 ?id=로 들어오면 그 문의를 바로 연다 (주소는 목록 주소로 정리)
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("id");
+    if (!id) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    void handleOpenOther(id);
+    // 첫 진입 때 한 번만
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleCreated = (created: Consultation) => {
     setIsIntakeOpen(false);
     setSelected(created);
@@ -206,17 +216,7 @@ export default function AdminConsultationsPage() {
 
   return (
     <div>
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-        <p className="text-secondary text-muted">
-          입소·견학 문의의 연락 기록과 결과를 관리합니다.
-        </p>
-        <Button type="button" size="sm" onClick={() => setIsIntakeOpen(true)}>
-          <Plus className="mr-1 h-4 w-4" />
-          문의 추가
-        </Button>
-      </div>
-
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="상담 목록 구분">
           {TABS.map((t) => (
             <button
@@ -232,22 +232,30 @@ export default function AdminConsultationsPage() {
               }`}
             >
               {t.label}
-              {counts && <span className="ml-1.5 text-caption">{counts[t.value]}</span>}
+              {counts && (
+                <span className="ml-1.5 text-caption tabular-nums">{counts[t.value]}</span>
+              )}
             </button>
           ))}
         </div>
-        <label className="relative block w-full sm:w-64">
-          <span className="sr-only">이름 또는 연락처 검색</span>
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-          <input
-            className="input-admin"
-            // input-admin의 좌우 패딩보다 우선해 아이콘 자리를 비운다
-            style={{ paddingLeft: "2rem" }}
-            placeholder="이름 또는 연락처"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-          />
-        </label>
+        <div className="flex w-full items-center gap-2 sm:w-auto">
+          <label className="relative block flex-1 sm:w-60 sm:flex-none">
+            <span className="sr-only">이름 또는 연락처 검색</span>
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+            <input
+              className="input-admin"
+              // input-admin의 좌우 패딩보다 우선해 아이콘 자리를 비운다
+              style={{ paddingLeft: "2rem" }}
+              placeholder="이름 또는 연락처"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+            />
+          </label>
+          <Button type="button" size="sm" onClick={() => setIsIntakeOpen(true)} className="shrink-0">
+            <Plus className="mr-1 h-4 w-4" aria-hidden />
+            문의 추가
+          </Button>
+        </div>
       </div>
 
       <div
@@ -263,13 +271,13 @@ export default function AdminConsultationsPage() {
             <table className={`w-full text-left ${selected ? "" : "sm:min-w-[640px]"}`}>
               <thead>
                 <tr className="border-b border-rule bg-stone text-caption text-muted">
-                  <th className="px-3 py-2 font-normal">이름</th>
-                  <th className="hidden sm:table-cell px-3 py-2 font-normal whitespace-nowrap">
+                  <th scope="col" className="px-3 py-2 font-normal">이름</th>
+                  <th scope="col" className="hidden sm:table-cell px-3 py-2 font-normal whitespace-nowrap">
                     프로그램 · 유입
                   </th>
-                  <th className={`${lastLogCell} px-3 py-2 font-normal`}>마지막 기록</th>
-                  <th className="px-3 py-2 font-normal whitespace-nowrap">다음 조치</th>
-                  <th className="px-3 py-2 font-normal whitespace-nowrap">문의일</th>
+                  <th scope="col" className={`${lastLogCell} px-3 py-2 font-normal`}>마지막 기록</th>
+                  <th scope="col" className="px-3 py-2 font-normal whitespace-nowrap">다음 조치</th>
+                  <th scope="col" className="px-3 py-2 font-normal whitespace-nowrap">문의일</th>
                 </tr>
               </thead>
               <tbody>
@@ -292,10 +300,19 @@ export default function AdminConsultationsPage() {
                       ? toKSTDate(item.last_contact_at)
                       : null;
                     const elapsed = diffDays(lastContact ?? item.inquired_at, today);
-                    const webType =
-                      item.intake_channel === "web" && item.consult_type !== "etc"
-                        ? CONSULT_TYPE_LABELS[item.consult_type]
-                        : null;
+                    // 기본값(연락함·웹 접수·유입 미확인)은 표시하지 않고 예외만 보인다
+                    const showBadge = item.status !== "contacted";
+                    const program = item.program
+                      ? programLabel(item.program, item.season_year)
+                      : null;
+                    const source = [
+                      item.inflow && item.inflow !== "unknown" ? INFLOW_LABELS[item.inflow] : null,
+                      item.intake_channel !== "web"
+                        ? INTAKE_CHANNEL_LABELS[item.intake_channel]
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ");
                     return (
                       <tr
                         key={item.id}
@@ -318,27 +335,29 @@ export default function AdminConsultationsPage() {
                             <span className="text-body font-medium text-ink whitespace-nowrap">
                               {displayName(item.name)}
                             </span>
-                            <Badge
-                              variant={STATUS_BADGE_VARIANT[item.status]}
-                              size="sm"
-                              className="shrink-0 whitespace-nowrap"
-                            >
-                              {stateLabel(item.status, item.outcome)}
-                            </Badge>
+                            {showBadge && (
+                              <Badge
+                                variant={STATUS_BADGE_VARIANT[item.status]}
+                                size="sm"
+                                className="shrink-0 whitespace-nowrap"
+                              >
+                                {stateLabel(item.status, item.outcome)}
+                              </Badge>
+                            )}
                           </div>
-                          <p className="text-caption text-muted">
-                            {item.grade || "학년 미확인"} ·{" "}
-                            {INTAKE_CHANNEL_LABELS[item.intake_channel]}
-                            {webType ? ` · ${webType}` : ""}
+                          <p className="text-caption text-muted whitespace-nowrap tabular-nums">
+                            {[item.grade, formatPhoneDisplay(item.phone)]
+                              .filter(Boolean)
+                              .join(" · ")}
                           </p>
                         </td>
                         <td className="hidden sm:table-cell px-3 py-2.5">
-                          <p className="text-body text-ink whitespace-nowrap">
-                            {programLabel(item.program, item.season_year)}
-                          </p>
-                          <p className="text-caption text-muted whitespace-nowrap">
-                            {item.inflow ? INFLOW_LABELS[item.inflow] : "유입 미확인"}
-                          </p>
+                          {program && (
+                            <p className="text-body text-ink whitespace-nowrap">{program}</p>
+                          )}
+                          {source && (
+                            <p className="text-caption text-muted whitespace-nowrap">{source}</p>
+                          )}
                         </td>
                         <td className={`${lastLogCell} px-3 py-2.5`}>
                           {item.last_log ? (
@@ -350,11 +369,10 @@ export default function AdminConsultationsPage() {
                                 {shortDate(toKSTDate(item.last_log.contacted_at))}
                               </p>
                             </>
-                          ) : (
-                            <p className="text-body text-muted line-clamp-2">
-                              {item.message || "기록 없음"}
-                            </p>
-                          )}
+                          ) : item.message ? (
+                            // 기록이 없으면 신청 때 남긴 문의 내용을 흐리게 보여 준다
+                            <p className="text-body text-muted line-clamp-2">{item.message}</p>
+                          ) : null}
                         </td>
                         <td className="px-3 py-2.5 text-body whitespace-nowrap">
                           <NextAction item={item} today={today} />
@@ -395,7 +413,8 @@ export default function AdminConsultationsPage() {
         </div>
 
         {selected && (
-          <div className="xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto">
+          // 상단 바(48px) 아래에 붙인다. top-4였을 때 스크롤하면 이름·번호가 상단 바 뒤로 가려졌다
+          <div className="xl:sticky xl:top-16 xl:max-h-[calc(100vh-5rem)] xl:overflow-y-auto">
             {/* key: 문의가 바뀌면 패널을 새로 만들어 이전 문의의 입력·후보·이력이 섞이지 않게 한다 */}
             <ConsultationDetailPanel
               key={selected.id}

@@ -4,9 +4,10 @@
 이 파일은 어드민 영역에만 해당하는 추가 규칙을 다룬다.
 
 ## 레이아웃 구조
-- `layout.tsx` — 사이드바 + 헤더 래핑
-- `AdminSidebar` (src/components/admin/) — 그룹별 메뉴 + 역할별 필터링
-- `AdminHeader` — 로그아웃, 프로필
+- `layout.tsx` — 사이드바 + 헤더 래핑. 최상위에 `admin-ui` 클래스(어드민 가독성 보정 범위, 아래 "글자·색")
+- `AdminSidebar` (src/components/admin/) — 폭 208px(`w-52`), 그룹별 메뉴 + 역할별 필터링 + 건수 배지(상담 "할 일"·미답변 질문), 아래에 이름·역할·로그아웃
+- `AdminHeader` — 높이 48px. 상위 화면 경로 + 현재 화면 제목(h1)을 한 줄에. 제목은 `getAdminCrumbs()`의 경로 표(`SECTION_TITLES`·`NEW_TITLES`·`DETAIL_TITLES`·`EDIT_TITLES`)에서 정한다 — 새 화면을 만들면 이 표에 이름을 추가한다. 본문에는 화면 제목을 다시 쓰지 않는다(질문 상세의 질문 제목처럼 내용 제목은 h2)
+- 사이드바 상담 배지: `useConsultationTodoCount`(60초 폴링). 상담 화면은 목록을 다시 불러올 때 `setConsultationTodoCount()`로 바로 맞춘다
 
 ### AdminSidebar 메뉴 그룹
 | 그룹 | 메뉴 |
@@ -25,9 +26,28 @@
 - 비밀번호는 bcrypt 해싱 후 저장
 
 ## 레이아웃 규칙
-- 어드민 layout이 `p-4 lg:p-6`으로 패딩 제공 → 페이지에서 추가 패딩 불필요
+- 어드민 layout이 `p-4 lg:px-6 lg:py-5`로 패딩 제공 → 페이지에서 추가 패딩 불필요
+- 상단 바(48px)가 sticky라 본문에서 sticky를 쓰면 `top-16` 이상으로 둔다(상담 상세 패널: `xl:top-16`, 높이 `calc(100vh-5rem)`)
 - 너비는 `max-w-*` 직접 사용 (`mx-auto` 없이 좌측 정렬): `max-w-lg`(폼), `max-w-2xl`(설정/편집), `max-w-3xl`(공지), `max-w-4xl`(가이드/블로그)
 - 목록 페이지(테이블)는 max-w 없이 전체 너비 사용
+
+## 글자·색 (어드민 전용 보정)
+- 제목도 고딕(`font-serif` 쓰지 않음). 홈페이지 본문 미리보기(`prose-headings:font-serif`)만 예외
+- `globals.css` 끝의 `:where(.admin-ui)` 규칙이 어드민 안에서만 `text-caption`·`text-label`을 12px로, `text-muted`를 #666(흰 배경 대비 5.7:1)으로 바꾼다. 공개 페이지는 그대로
+- `cn()`에 글자 크기(`text-body` 등)와 글자 색(`text-ink`·`text-muted`·`text-white` 등)을 함께 넘기지 않는다 — 크기가 지워진다(루트 CLAUDE.md 금지 9). 조건부 색은 템플릿 문자열로
+
+## 목록 화면 규칙 (`src/components/admin/AdminList.tsx`)
+- 도구줄 한 줄: `AdminToolbar` 왼쪽에 `ToolbarCount`·`AdminSearchInput`·`AdminSelect`, `actions`에 주 버튼(`Button size="sm"`)
+- 행 전체가 상세로 가는 링크: `rowLinkProps(onOpen)`(클릭 + Enter). 행 안의 버튼·체크박스·링크는 `stopPropagation`(삭제는 `RowDeleteButton`)
+- 표 머리·행·빈 상태는 `listStyles`. 표 머리 칸에 `scope="col"`
+- 빈 값은 "-" 대신 비운다. 모든 행이 같은 기본 상태(재원생·활성·발행·전체 공개·연락함 등)는 배지를 생략하고 예외만 표시
+- 휴대폰: 보조 칸은 `hidden sm:table-cell`(그리드는 `hidden sm:block`)로 숨기고, 그 정보는 첫 칸 둘째 줄(`sm:hidden`)에 붙인다. 표 최소 폭은 `sm:min-w-*`로 휴대폰에서는 풀어 둔다
+- 날짜는 `formatDateShort()`("2026.11.30")
+
+## 대시보드 (/admin)
+- 위: 할 일 칸 4개(연락할 상담·승인 대기·답변 대기 질문·이번 주 문의). 누르면 해당 목록(필터가 걸린 주소)으로
+- 아래: 연락할 상담·답변 대기 질문·승인 대기 회원 각 5건. 상담 행은 `/admin/consultations?id=`로 그 문의를 바로 연다
+- 데이터는 도메인 서비스(`getConsultationDashboardSummary`·`getConsultationList`·`getQuestionList`·`getStudentsByStatus`)로만 조회
 
 ## 페이지별 구조
 
@@ -51,6 +71,8 @@
 - 상세 패널 순서: 이전 이력·재원 여부 → 문의 내용 → 상담 기록(주 작업) → 기본정보·분류 → 종료. 기본정보는 바꾸면 바로 저장(텍스트는 blur). 주 연락처 정정은 `consultationDetailsSchema.phone`(원장만, 감사 로그에는 바뀐 칸 이름만 남기고 번호는 남기지 않는다)
 - 패널은 `key={selected.id}`로 문의마다 새로 만든다. 저장 콜백(`onChanged`·`onDeleted`)은 페이지에서 선택 id가 같을 때만 반영한다 — 응답이 늦게 와도 그 사이 연 다른 문의를 덮어쓰지 않게 하기 위함
 - 검색어가 있으면 "전체" 탭으로 옮겨 찾고, 지우면 보던 탭으로 돌아간다
+- 목록 행: 이름 옆 배지는 신규·종료 결과만(연락함은 생략), 둘째 줄에 학년·전화번호. 프로그램·유입은 값이 있을 때만, 다음 조치는 날짜가 있거나 첫 연락 전일 때만 표시
+- `?id=`로 들어오면 그 문의를 연다(첫 진입 한 번, 주소는 목록 주소로 정리)
 - 휴대폰 폭에서는 목록의 프로그램·마지막 기록 칸을 숨긴다(`hidden sm:table-cell`). 표를 감싼 grid에는 `grid-cols-1`이 있어야 표가 화면 밖으로 늘어나지 않는다
 - 쓰기 흐름 검증은 `e2e/tests/admin/consultation-flow.spec.ts`(`E2E_WRITE=1`). 로컬 `.env.local`이 운영 DB를 가리키는 동안에는 운영이 아닌 DB에 연결한 서버(환경변수를 덮어써 띄운 dev 서버)에서만 돌린다
 

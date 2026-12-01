@@ -3,14 +3,22 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Search, UserPlus } from "lucide-react";
+import { UserPlus } from "lucide-react";
 import { Skeleton } from "@/components/common";
 import { Button } from "@/components/common/Button";
 import { Pagination } from "@/components/common/Pagination";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { RoleBadge } from "@/components/admin/RoleBadge";
+import {
+  AdminSearchInput,
+  AdminSelect,
+  AdminToolbar,
+  ToolbarCount,
+  listStyles,
+  rowLinkProps,
+} from "@/components/admin/AdminList";
 import { createBrowserClient } from "@/lib/supabase/client";
-import { formatDate } from "@/lib/utils";
+import { formatDateShort } from "@/lib/utils";
 import { formatPhoneDisplay } from "@/hooks/usePhoneFormat";
 import type { Profile, UserRoleType, UserStatusType } from "@/domains/user/model";
 
@@ -124,25 +132,26 @@ function AdminMembersContent() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* 상단 액션 */}
-      <div className="flex flex-wrap items-center gap-3 md:gap-4">
-        <span className="text-muted text-body">총 {total}명</span>
-
-        {/* 검색 */}
-        <div className="relative w-full sm:w-auto">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-          <input
-            type="text"
-            placeholder="이름, 전화번호 검색"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            className="h-9 md:h-10 w-full sm:w-56 md:w-64 border border-rule bg-white pl-10 pr-4 text-body focus:border-navy focus:outline-none"
-          />
-        </div>
-
-        {/* 역할 필터 */}
-        <select
+    <div>
+      <AdminToolbar
+        actions={
+          <Link href="/admin/members/new">
+            <Button variant="primary" size="sm">
+              <UserPlus className="mr-1.5 h-4 w-4" aria-hidden />
+              <span className="hidden sm:inline">스태프 계정 생성</span>
+              <span className="sm:hidden">스태프 생성</span>
+            </Button>
+          </Link>
+        }
+      >
+        <ToolbarCount>총 {total}명</ToolbarCount>
+        <AdminSearchInput
+          value={searchInput}
+          onChange={setSearchInput}
+          placeholder="이름, 전화번호 검색"
+        />
+        <AdminSelect
+          aria-label="역할"
           value={role}
           onChange={(e) =>
             updateQuery({
@@ -150,17 +159,15 @@ function AdminMembersContent() {
               page: undefined,
             })
           }
-          className="h-9 md:h-10 border border-rule bg-white px-3 text-body focus:border-navy focus:outline-none cursor-pointer"
         >
           {ROLE_OPTIONS.map((opt) => (
             <option key={opt.value} value={opt.value}>
               {opt.label}
             </option>
           ))}
-        </select>
-
-        {/* 상태 필터 */}
-        <select
+        </AdminSelect>
+        <AdminSelect
+          aria-label="상태"
           value={status}
           onChange={(e) =>
             updateQuery({
@@ -168,103 +175,108 @@ function AdminMembersContent() {
               page: undefined,
             })
           }
-          className="h-9 md:h-10 border border-rule bg-white px-3 text-body focus:border-navy focus:outline-none cursor-pointer"
         >
           {STATUS_OPTIONS.map((opt) => (
             <option key={opt.value} value={opt.value}>
               {opt.label}
             </option>
           ))}
-        </select>
+        </AdminSelect>
+      </AdminToolbar>
 
-        <Link href="/admin/members/new" className="ml-auto">
-          <Button variant="primary">
-            <UserPlus className="mr-2 h-4 w-4" />
-            <span className="hidden sm:inline">스태프 계정 생성</span>
-            <span className="sm:hidden">스태프 생성</span>
-          </Button>
-        </Link>
-      </div>
-
-      {/* 회원 테이블 */}
-      <div className="border border-rule bg-white overflow-x-auto">
-        <table className="w-full min-w-[700px]">
+      {/* 회원 표: 휴대폰에서는 이름 칸 아래에 학교·연락처를 붙이고 나머지 칸은 숨긴다 */}
+      <div className={`${listStyles.panel} overflow-x-auto`}>
+        <table className="w-full sm:min-w-[640px]">
           <thead>
-            <tr className="border-b border-rule bg-stone">
-              <th className="px-4 py-3 text-left text-body font-medium text-ink">이름</th>
-              <th className="px-4 py-3 text-left text-body font-medium text-ink">학교/학년</th>
-              <th className="px-4 py-3 text-left text-body font-medium text-ink">연락처</th>
-              <th className="px-4 py-3 text-left text-body font-medium text-ink">역할</th>
-              <th className="px-4 py-3 text-left text-body font-medium text-ink">상태</th>
-              <th className="px-4 py-3 text-left text-body font-medium text-ink">가입일</th>
-              <th className="px-4 py-3 text-left text-body font-medium text-ink">관리</th>
+            <tr className={listStyles.headRow}>
+              <th scope="col" className={listStyles.th}>이름</th>
+              <th scope="col" className={`${listStyles.th} hidden sm:table-cell`}>학교·학년</th>
+              <th scope="col" className={`${listStyles.th} hidden sm:table-cell`}>연락처</th>
+              <th scope="col" className={listStyles.th}>구분</th>
+              <th scope="col" className={`${listStyles.th} hidden sm:table-cell`}>가입일</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-rule">
+          <tbody>
             {isLoading ? (
-              <>
-                {Array.from({ length: 5 }).map((_, i) => (
-                  <tr key={i}>
-                    <td className="px-4 py-3"><Skeleton className="h-4 w-20" /></td>
-                    <td className="px-4 py-3"><Skeleton className="h-4 w-24" /></td>
-                    <td className="px-4 py-3"><Skeleton className="h-4 w-28" /></td>
-                    <td className="px-4 py-3"><Skeleton className="h-4 w-16" /></td>
-                    <td className="px-4 py-3"><Skeleton className="h-4 w-16" /></td>
-                    <td className="px-4 py-3"><Skeleton className="h-4 w-20" /></td>
-                    <td className="px-4 py-3"><Skeleton className="h-4 w-12" /></td>
-                  </tr>
-                ))}
-              </>
+              Array.from({ length: 5 }).map((_, i) => (
+                <tr key={i} className="border-b border-rule last:border-b-0">
+                  <td className={listStyles.td}><Skeleton className="h-4 w-20" /></td>
+                  <td className={`${listStyles.td} hidden sm:table-cell`}><Skeleton className="h-4 w-24" /></td>
+                  <td className={`${listStyles.td} hidden sm:table-cell`}><Skeleton className="h-4 w-28" /></td>
+                  <td className={listStyles.td}><Skeleton className="h-4 w-16" /></td>
+                  <td className={`${listStyles.td} hidden sm:table-cell`}><Skeleton className="h-4 w-20" /></td>
+                </tr>
+              ))
             ) : members.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-4 py-12 text-center text-muted">
-                  회원이 없습니다
+                <td colSpan={5} className={listStyles.empty}>
+                  {q || role !== "all" || status !== "all"
+                    ? "조건에 맞는 회원이 없습니다."
+                    : "회원이 없습니다."}
                 </td>
               </tr>
             ) : (
-              members.map((member) => (
-                <tr key={member.id} className="hover:bg-stone/50 transition-colors duration-200">
-                  <td className="px-4 py-3">
-                    <span className="font-medium text-ink">{member.name}</span>
-                  </td>
-                  <td className="px-4 py-3 text-body text-muted">
-                    {member.school
-                      ? `${member.school} ${member.grade || ""}학년`
-                      : "-"}
-                  </td>
-                  <td className="px-4 py-3 text-body text-muted">
-                    {formatPhoneDisplay(member.phone) || "-"}
-                  </td>
-                  <td className="px-4 py-3">
-                    <RoleBadge role={member.role} size="sm" />
-                  </td>
-                  <td className="px-4 py-3">
-                    {member.status && <StatusBadge status={member.status} size="sm" />}
-                  </td>
-                  <td className="px-4 py-3 text-body text-muted">
-                    {formatDate(member.created_at)}
-                  </td>
-                  <td className="px-4 py-3">
-                    <Link
-                      href={`/admin/members/${member.id}`}
-                      className="text-body text-teal hover:underline"
-                    >
-                      상세
-                    </Link>
-                  </td>
-                </tr>
-              ))
+              members.map((member) => {
+                const schoolGrade = member.school
+                  ? `${member.school}${member.grade ? ` ${member.grade}학년` : ""}`
+                  : "";
+                const phone = formatPhoneDisplay(member.phone);
+                const href = `/admin/members/${member.id}`;
+                return (
+                  <tr
+                    key={member.id}
+                    className={listStyles.row}
+                    {...rowLinkProps(() => router.push(href))}
+                  >
+                    <td className={listStyles.td}>
+                      <Link
+                        href={href}
+                        onClick={(e) => e.stopPropagation()}
+                        className="font-medium text-ink hover:text-navy"
+                      >
+                        {member.name}
+                      </Link>
+                      {/* 학교명은 길면 줄바꿈하되 전화번호는 중간에서 끊지 않는다 */}
+                      <p className="text-caption text-muted sm:hidden">
+                        {schoolGrade}
+                        {schoolGrade && phone && " · "}
+                        {phone && <span className="whitespace-nowrap tabular-nums">{phone}</span>}
+                      </p>
+                    </td>
+                    <td className={`${listStyles.td} hidden sm:table-cell text-muted`}>
+                      {schoolGrade}
+                    </td>
+                    <td className={`${listStyles.td} hidden sm:table-cell text-muted tabular-nums`}>
+                      {phone}
+                    </td>
+                    <td className={listStyles.td}>
+                      {/* 기본값(재원생·활성)은 생략하고 스태프 역할·승인 대기·비활성만 보인다 */}
+                      <span className="flex flex-wrap gap-1">
+                        {member.role !== "student" && <RoleBadge role={member.role} size="sm" />}
+                        {member.status && member.status !== "active" && (
+                          <StatusBadge status={member.status} size="sm" />
+                        )}
+                      </span>
+                    </td>
+                    <td className={`${listStyles.td} hidden sm:table-cell text-muted tabular-nums`}>
+                      {formatDateShort(member.created_at)}
+                    </td>
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>
       </div>
 
       {/* 페이지네이션 */}
+      <div className="mt-4">
       <Pagination
         currentPage={page}
         totalPages={totalPages}
         onPageChange={handlePageChange}
       />
+      </div>
     </div>
   );
 }

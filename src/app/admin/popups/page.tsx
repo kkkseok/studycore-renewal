@@ -3,11 +3,19 @@
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus } from "lucide-react";
 import { Button } from "@/components/common/Button";
 import { createBrowserClient } from "@/lib/supabase/client";
+import { formatDateShort } from "@/lib/utils";
 import { useToast } from "@/components/common/Toast";
 import { Badge, Pagination } from "@/components/common";
+import {
+  AdminToolbar,
+  RowDeleteButton,
+  ToolbarCount,
+  listStyles,
+  rowLinkProps,
+} from "@/components/admin/AdminList";
 import { ConfirmModal } from "@/components/admin/ConfirmModal";
 import { getPopupList, deletePopup } from "@/domains/popup/service";
 import type { Popup } from "@/domains/popup/model";
@@ -63,65 +71,69 @@ export default function AdminPopupsPage() {
   const totalPages = Math.ceil(total / pageSize);
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <span className="text-body text-muted">총 {total}건</span>
-        <Link href="/admin/popups/new">
-          <Button variant="primary" size="sm">
-            <Plus className="mr-1.5 h-4 w-4" />
-            팝업 생성
-          </Button>
-        </Link>
-      </div>
+    <div>
+      <AdminToolbar
+        actions={
+          <Link href="/admin/popups/new">
+            <Button variant="primary" size="sm">
+              <Plus className="mr-1.5 h-4 w-4" aria-hidden />
+              팝업 생성
+            </Button>
+          </Link>
+        }
+      >
+        <ToolbarCount>총 {total}건</ToolbarCount>
+      </AdminToolbar>
 
-      <div className="border border-rule bg-white overflow-x-auto">
-        <div className="grid grid-cols-[1fr_100px_140px_140px_80px] gap-4 border-b border-rule px-4 py-3 text-caption font-medium text-muted bg-stone min-w-[640px]">
+      <div className={listStyles.panel}>
+        {/* 대부분 기간이 지난 팝업이라 "노출중"만 배지로 표시 */}
+        <div className="grid grid-cols-[minmax(0,1fr)_auto_36px] sm:grid-cols-[minmax(0,1fr)_72px_120px_120px_36px] gap-4 border-b border-rule bg-stone px-4 py-2 text-caption text-muted">
           <span>제목</span>
           <span>상태</span>
-          <span>시작일</span>
-          <span>종료일</span>
-          <span>삭제</span>
+          <span className="hidden sm:block">시작일</span>
+          <span className="hidden sm:block">종료일</span>
+          <span className="sr-only">삭제</span>
         </div>
 
         {isLoading ? (
-          <div className="py-12 text-center text-muted">로딩 중...</div>
+          <div className={listStyles.empty}>불러오는 중...</div>
         ) : popups.length === 0 ? (
-          <div className="py-12 text-center text-muted">등록된 팝업이 없습니다.</div>
+          <div className={listStyles.empty}>등록된 팝업이 없습니다.</div>
         ) : (
           popups.map((p) => (
             <div
               key={p.id}
-              className="grid grid-cols-[1fr_100px_140px_140px_80px] items-center gap-4 border-b border-rule px-4 py-3 last:border-b-0 cursor-pointer hover:bg-stone/50 transition-colors min-w-[640px]"
-              onClick={() => router.push(`/admin/popups/${p.id}/edit`)}
+              className="grid grid-cols-[minmax(0,1fr)_auto_36px] sm:grid-cols-[minmax(0,1fr)_72px_120px_120px_36px] items-center gap-4 border-b border-rule px-4 py-2.5 last:border-b-0 cursor-pointer hover:bg-stone transition-colors duration-200"
+              {...rowLinkProps(() => router.push(`/admin/popups/${p.id}/edit`))}
             >
               <div className="min-w-0">
                 <p className="truncate text-body font-medium text-ink">{p.title}</p>
-                {p.notice_id && (
-                  <p className="text-caption text-teal">공지 연결됨</p>
-                )}
+                <p className="text-caption text-muted tabular-nums">
+                  <span className="sm:hidden">
+                    {formatDateShort(p.start_date)} ~ {formatDateShort(p.end_date)}
+                    {p.notice_id ? " · " : ""}
+                  </span>
+                  {/* 줄바꿈돼도 "공지 연결됨"은 한 덩어리로 */}
+                  {p.notice_id && <span className="whitespace-nowrap text-teal-dark">공지 연결됨</span>}
+                </p>
               </div>
-              <Badge variant={isActive(p) ? "success" : "neutral"}>
-                {isActive(p) ? "노출중" : "비활성"}
-              </Badge>
-              <span className="text-caption text-muted">
-                {new Date(p.start_date).toLocaleDateString("ko-KR")}
+              <span>{isActive(p) && <Badge variant="success">노출중</Badge>}</span>
+              <span className="hidden text-secondary text-muted tabular-nums sm:block">
+                {formatDateShort(p.start_date)}
               </span>
-              <span className="text-caption text-muted">
-                {new Date(p.end_date).toLocaleDateString("ko-KR")}
+              <span className="hidden text-secondary text-muted tabular-nums sm:block">
+                {formatDateShort(p.end_date)}
               </span>
-              <button
-                onClick={(e) => { e.stopPropagation(); setDeleteTargetId(p.id); }}
-                className="flex items-center text-muted hover:text-red-500 transition-colors duration-200"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
+              <RowDeleteButton onClick={() => setDeleteTargetId(p.id)} />
             </div>
           ))
         )}
       </div>
 
       {totalPages > 1 && (
+        <div className="mt-4">
         <Pagination currentPage={page} totalPages={totalPages} onPageChange={setPage} variant="simple" />
+        </div>
       )}
       <ConfirmModal
         isOpen={!!deleteTargetId}

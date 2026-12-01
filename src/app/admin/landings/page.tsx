@@ -3,11 +3,18 @@
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Plus, Trash2, Copy, ExternalLink } from "lucide-react";
+import { Plus, Copy, ExternalLink } from "lucide-react";
 import { Button } from "@/components/common/Button";
 import { createBrowserClient } from "@/lib/supabase/client";
 import { useToast } from "@/components/common/Toast";
 import { Badge, Pagination } from "@/components/common";
+import {
+  AdminToolbar,
+  RowDeleteButton,
+  ToolbarCount,
+  listStyles,
+  rowLinkProps,
+} from "@/components/admin/AdminList";
 import { ConfirmModal } from "@/components/admin/ConfirmModal";
 import { getLandingList, deleteLanding } from "@/domains/landing/service";
 import type { Landing } from "@/domains/landing/model";
@@ -68,52 +75,57 @@ export default function AdminLandingsPage() {
   const totalPages = Math.ceil(total / pageSize);
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <span className="text-body text-muted">총 {total}건</span>
-        <Link href="/admin/landings/new">
-          <Button variant="primary" size="sm">
-            <Plus className="mr-1.5 h-4 w-4" />
-            랜딩페이지 등록
-          </Button>
-        </Link>
-      </div>
+    <div>
+      <AdminToolbar
+        actions={
+          <Link href="/admin/landings/new">
+            <Button variant="primary" size="sm">
+              <Plus className="mr-1.5 h-4 w-4" aria-hidden />
+              랜딩페이지 등록
+            </Button>
+          </Link>
+        }
+      >
+        <ToolbarCount>총 {total}건</ToolbarCount>
+      </AdminToolbar>
 
-      <div className="border border-rule bg-white overflow-x-auto">
-        <div className="grid grid-cols-[1fr_160px_72px_150px_48px] gap-4 border-b border-rule px-4 py-3 text-caption font-medium text-muted bg-stone min-w-[720px]">
+      <div className={listStyles.panel}>
+        <div className="grid grid-cols-[minmax(0,1fr)_auto_36px] sm:grid-cols-[minmax(0,1fr)_200px_72px_130px_36px] gap-4 border-b border-rule bg-stone px-4 py-2 text-caption text-muted">
           <span>이름</span>
-          <span>슬러그</span>
+          <span className="hidden sm:block">주소(slug)</span>
           <span>상태</span>
-          <span>광고 URL</span>
-          <span>삭제</span>
+          <span className="hidden sm:block">광고 URL</span>
+          <span className="sr-only">삭제</span>
         </div>
 
         {isLoading ? (
-          <div className="py-12 text-center text-muted">로딩 중...</div>
+          <div className={listStyles.empty}>불러오는 중...</div>
         ) : landings.length === 0 ? (
-          <div className="py-12 text-center text-muted">
+          <div className={listStyles.empty}>
             등록된 랜딩페이지가 없습니다.
           </div>
         ) : (
           landings.map((l) => (
             <div
               key={l.id}
-              className="grid grid-cols-[1fr_160px_72px_150px_48px] items-center gap-4 border-b border-rule px-4 py-3 last:border-b-0 min-w-[720px]"
+              className="grid grid-cols-[minmax(0,1fr)_auto_36px] sm:grid-cols-[minmax(0,1fr)_200px_72px_130px_36px] items-center gap-4 border-b border-rule px-4 py-2.5 last:border-b-0 cursor-pointer hover:bg-stone transition-colors duration-200"
+              {...rowLinkProps(() => router.push(`/admin/landings/${l.id}/edit`))}
             >
-              <button
-                onClick={() => router.push(`/admin/landings/${l.id}/edit`)}
-                className="truncate text-left text-body font-medium text-ink hover:text-navy cursor-pointer transition-colors"
-              >
-                {l.name}
-              </button>
-              <span className="truncate font-mono text-caption text-muted">
+              <div className="min-w-0">
+                <p className="truncate text-body font-medium text-ink">{l.name}</p>
+                <p className="truncate font-mono text-caption text-muted sm:hidden">{l.slug}</p>
+              </div>
+              <span className="hidden truncate font-mono text-caption text-muted sm:block">
                 {l.slug}
               </span>
-              <Badge variant={l.is_active ? "success" : "neutral"}>
-                {l.is_active ? "활성" : "비활성"}
-              </Badge>
-              <div className="flex items-center gap-3">
+              <span>{!l.is_active && <Badge variant="neutral">비활성</Badge>}</span>
+              <div
+                className="hidden items-center gap-3 sm:flex"
+                onClick={(e) => e.stopPropagation()}
+                onKeyDown={(e) => e.stopPropagation()}
+              >
                 <button
+                  type="button"
                   onClick={() => copyUrl(l.slug)}
                   className="flex items-center gap-1 text-caption text-muted hover:text-navy cursor-pointer transition-colors"
                   title="광고용 URL 복사"
@@ -127,28 +139,26 @@ export default function AdminLandingsPage() {
                   rel="noopener noreferrer"
                   className="flex items-center text-muted hover:text-navy cursor-pointer transition-colors"
                   title="미리보기"
+                  aria-label="미리보기"
                 >
-                  <ExternalLink className="h-3.5 w-3.5" />
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden />
                 </a>
               </div>
-              <button
-                onClick={() => setDeleteTargetId(l.id)}
-                className="flex items-center text-muted hover:text-red-500 cursor-pointer transition-colors duration-200"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
+              <RowDeleteButton onClick={() => setDeleteTargetId(l.id)} />
             </div>
           ))
         )}
       </div>
 
       {totalPages > 1 && (
+        <div className="mt-4">
         <Pagination
           currentPage={page}
           totalPages={totalPages}
           onPageChange={setPage}
           variant="simple"
         />
+        </div>
       )}
       <ConfirmModal
         isOpen={!!deleteTargetId}

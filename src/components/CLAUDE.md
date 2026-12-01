@@ -77,6 +77,7 @@
 | `max-w-4xl mx-auto` | 1024px | 시스템/가이드 |
 | `max-w-6xl mx-auto` | 1344px | 팀/시설 그리드 |
 ※ 어드민 내부: `mx-auto` 생략 (좌측 정렬), 상세 → `admin/CLAUDE.md`
+※ 어드민 글자: 제목도 고딕, 보조 글씨 12px·회색 #666 보정(`.admin-ui`) — `admin/CLAUDE.md` "글자·색"
 
 ### 페이지 본문 래퍼
 | 클래스 | 효과 | 대체 패턴 |

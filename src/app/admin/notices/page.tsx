@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Plus, Eye, Trash2, GripVertical, Globe, Lock, X } from "lucide-react";
+import { Plus, Eye, GripVertical, Globe, Lock, Pin, X } from "lucide-react";
 import {
   DndContext,
   closestCenter,
@@ -25,9 +25,16 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { Button } from "@/components/common/Button";
+import {
+  AdminToolbar,
+  RowDeleteButton,
+  ToolbarCount,
+  listStyles,
+  rowLinkProps,
+} from "@/components/admin/AdminList";
 import { ConfirmModal } from "@/components/admin/ConfirmModal";
 import { createBrowserClient } from "@/lib/supabase/client";
-import { formatDate } from "@/lib/utils";
+import { formatDateShort } from "@/lib/utils";
 import { useToast } from "@/components/common/Toast";
 import { Badge } from "@/components/common";
 import { NOTICE_CATEGORY_LABELS, NOTICE_VISIBILITY_LABELS } from "@/domains/notice/model";
@@ -65,84 +72,99 @@ function SortableNoticeRow({
     opacity: isDragging ? 0.4 : 1,
   };
 
+  const isMembersOnly = (notice.visibility || "members_only") === "members_only";
+  // 기본값(발행·전체 공개)은 생략하고 임시저장·회원 공개만 표시
+  const statusBadges = (
+    <>
+      {!notice.is_published && (
+        <Badge variant="neutral" className="whitespace-nowrap">
+          임시저장
+        </Badge>
+      )}
+      {isMembersOnly && (
+        <Badge variant="info" className="whitespace-nowrap">
+          {NOTICE_VISIBILITY_LABELS[(notice.visibility || "members_only") as NoticeVisibilityType]}
+        </Badge>
+      )}
+    </>
+  );
   return (
     <tr
       ref={setNodeRef}
       style={style}
-      className="hover:bg-stone/50 cursor-pointer transition-colors duration-200 bg-white"
-      onClick={() => onRowClick(notice.id)}
+      className={`${listStyles.row} bg-white`}
+      {...rowLinkProps(() => onRowClick(notice.id))}
     >
-      <td className="px-3 py-3" onClick={(e) => e.stopPropagation()}>
+      <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
         <input
           type="checkbox"
           checked={selectedIds.has(notice.id)}
           onChange={() => toggleSelect(notice.id)}
+          aria-label={`${notice.title} 선택`}
           className="h-4 w-4 border-rule cursor-pointer"
         />
       </td>
-      <td className="px-3 py-3" onClick={(e) => e.stopPropagation()}>
+      <td className="hidden px-1 py-2.5 sm:table-cell" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-center">
           <button
+            type="button"
             {...attributes}
             {...listeners}
-            className="p-1.5 text-muted hover:text-ink cursor-grab active:cursor-grabbing transition-colors"
+            className="p-1.5 text-muted hover:text-ink cursor-grab active:cursor-grabbing transition-colors duration-200"
+            aria-label="드래그하여 순서 변경"
             title="드래그하여 순서 변경"
           >
-            <GripVertical className="h-4 w-4" />
+            <GripVertical className="h-4 w-4" aria-hidden />
           </button>
         </div>
       </td>
-      <td className="px-4 py-3">
-        <Badge variant={getCategoryBadgeVariant(notice.category)}>
-          {NOTICE_CATEGORY_LABELS[notice.category]}
-        </Badge>
-      </td>
-      <td className="px-4 py-3">
-        <div className="flex items-center gap-2">
+      <td className={listStyles.td}>
+        {/* 줄바꿈돼도 제목이 단어 중간에서 끊기지 않게 한 줄 흐름(inline)으로 둔다 */}
+        <p className="break-keep">
           {notice.is_pinned && (
-            <span className="text-caption text-teal">[고정]</span>
+            <Pin
+              className="mr-1 inline h-3.5 w-3.5 -translate-y-px text-teal-dark"
+              aria-label="상단 고정"
+            />
           )}
-          <span className="font-medium text-ink">
-            {notice.title}
+          {/* 일반 분류는 생략하고 긴급·교재·일정·행사만 표시 */}
+          {notice.category !== "general" && (
+            <Badge variant={getCategoryBadgeVariant(notice.category)} className="mr-1.5 align-middle">
+              {NOTICE_CATEGORY_LABELS[notice.category]}
+            </Badge>
+          )}
+          <span className="font-medium text-ink">{notice.title}</span>
+        </p>
+        {/* 휴대폰: 상태 칸을 숨기고 날짜·조회 옆에 상태 배지를 붙인다 */}
+        <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-caption text-muted tabular-nums sm:hidden">
+          <span>
+            {formatDateShort(notice.created_at)} · 조회 {notice.view_count}
           </span>
-        </div>
+          {statusBadges}
+        </p>
       </td>
-      <td className="px-4 py-3 text-body text-muted">
-        {notice.author?.name || "알 수 없음"}
+      <td className={`${listStyles.td} hidden sm:table-cell`}>
+        <span className="flex flex-wrap gap-1">{statusBadges}</span>
       </td>
-      <td className="px-4 py-3 text-body text-muted">
+      <td className={`${listStyles.td} hidden text-right text-muted tabular-nums sm:table-cell`}>
         {notice.view_count}
       </td>
-      <td className="px-4 py-3">
-        <Badge variant={notice.visibility === "public" ? "info" : "neutral"}>
-          {NOTICE_VISIBILITY_LABELS[(notice.visibility || "members_only") as NoticeVisibilityType]}
-        </Badge>
+      <td className={`${listStyles.td} hidden text-muted tabular-nums sm:table-cell`}>
+        {formatDateShort(notice.created_at)}
       </td>
-      <td className="px-4 py-3">
-        <Badge variant={notice.is_published ? "success" : "neutral"}>
-          {notice.is_published ? "발행됨" : "임시저장"}
-        </Badge>
-      </td>
-      <td className="px-4 py-3 text-body text-muted">
-        {formatDate(notice.created_at)}
-      </td>
-      <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center gap-2">
+      <td className="px-2 py-2.5" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-end">
           <Link
             href={`/notices/${notice.id}`}
             target="_blank"
-            className="text-muted hover:text-ink transition-colors duration-200"
-            title="미리보기"
+            onKeyDown={(e) => e.stopPropagation()}
+            className="p-1.5 text-muted hover:text-ink transition-colors duration-200 cursor-pointer"
+            aria-label="홈페이지에서 보기"
+            title="홈페이지에서 보기"
           >
-            <Eye className="h-4 w-4" />
+            <Eye className="h-4 w-4" aria-hidden />
           </Link>
-          <button
-            onClick={() => setDeleteId(notice.id)}
-            className="text-muted hover:text-red-500 transition-colors duration-200 cursor-pointer"
-            title="삭제"
-          >
-            <Trash2 className="h-4 w-4" />
-          </button>
+          <RowDeleteButton onClick={() => setDeleteId(notice.id)} />
         </div>
       </td>
     </tr>
@@ -322,17 +344,19 @@ export default function AdminNoticesPage() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* 상단 */}
-      <div className="flex items-center justify-between">
-        <p className="text-muted">총 {notices.length}개의 공지사항</p>
-        <Link href="/admin/notices/new">
-          <Button variant="primary">
-            <Plus className="mr-2 h-4 w-4" />
-            공지 작성
-          </Button>
-        </Link>
-      </div>
+    <div>
+      <AdminToolbar
+        actions={
+          <Link href="/admin/notices/new">
+            <Button variant="primary" size="sm">
+              <Plus className="mr-1.5 h-4 w-4" aria-hidden />
+              공지 작성
+            </Button>
+          </Link>
+        }
+      >
+        <ToolbarCount>총 {notices.length}개</ToolbarCount>
+      </AdminToolbar>
 
       {/* 공지 테이블 */}
       <DndContext
@@ -342,58 +366,42 @@ export default function AdminNoticesPage() {
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
       >
-        <div className="border border-rule bg-white">
-          <table className="w-full">
+        <div className={`${listStyles.panel} overflow-x-auto`}>
+          <table className="w-full sm:min-w-[640px]">
             <thead>
-              <tr className="border-b border-rule bg-stone">
-                <th className="px-3 py-3 text-center w-10">
+              <tr className={listStyles.headRow}>
+                <th scope="col" className="w-10 px-3 py-2 text-left">
                   <input
                     type="checkbox"
                     checked={notices.length > 0 && selectedIds.size === notices.length}
                     onChange={toggleSelectAll}
+                    aria-label="전체 선택"
                     className="h-4 w-4 border-rule cursor-pointer"
                   />
                 </th>
-                <th className="px-3 py-3 text-center text-body font-medium text-ink w-12">
-                  순서
+                <th scope="col" className={`${listStyles.th} hidden w-10 sm:table-cell`}>
+                  <span className="sr-only">순서</span>
                 </th>
-                <th className="px-4 py-3 text-left text-body font-medium text-ink">
-                  카테고리
-                </th>
-                <th className="px-4 py-3 text-left text-body font-medium text-ink">
-                  제목
-                </th>
-                <th className="px-4 py-3 text-left text-body font-medium text-ink">
-                  작성자
-                </th>
-                <th className="px-4 py-3 text-left text-body font-medium text-ink">
-                  조회수
-                </th>
-                <th className="px-4 py-3 text-left text-body font-medium text-ink">
-                  공개
-                </th>
-                <th className="px-4 py-3 text-left text-body font-medium text-ink">
-                  상태
-                </th>
-                <th className="px-4 py-3 text-left text-body font-medium text-ink">
-                  작성일
-                </th>
-                <th className="px-4 py-3 text-left text-body font-medium text-ink">
-                  관리
+                <th scope="col" className={listStyles.th}>제목</th>
+                <th scope="col" className={`${listStyles.th} hidden sm:table-cell`}>상태</th>
+                <th scope="col" className={`${listStyles.th} hidden text-right sm:table-cell`}>조회</th>
+                <th scope="col" className={`${listStyles.th} hidden sm:table-cell`}>작성일</th>
+                <th scope="col" className={listStyles.th}>
+                  <span className="sr-only">관리</span>
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-rule">
+            <tbody>
               {isLoading ? (
                 <tr>
-                  <td colSpan={10} className="px-4 py-12 text-center text-muted">
-                    로딩 중...
+                  <td colSpan={7} className={listStyles.empty}>
+                    불러오는 중...
                   </td>
                 </tr>
               ) : notices.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="px-4 py-12 text-center text-muted">
-                    공지사항이 없습니다
+                  <td colSpan={7} className={listStyles.empty}>
+                    공지사항이 없습니다.
                   </td>
                 </tr>
               ) : (
@@ -421,7 +429,7 @@ export default function AdminNoticesPage() {
         {/* 드래그 오버레이 */}
         <DragOverlay>
           {activeId ? (
-            <div className="bg-white border border-brand px-4 py-3 text-body font-medium text-ink">
+            <div className="bg-white border border-navy px-4 py-3 text-body font-medium text-ink">
               {notices.find((n) => n.id === activeId)?.title || ""}
             </div>
           ) : null}

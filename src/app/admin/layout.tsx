@@ -50,11 +50,12 @@ export default function AdminLayout({
   }
 
   return (
-    <div className="min-h-screen bg-stone">
+    // admin-ui: 어드민 전용 가독성 보정(보조 글씨 12px·회색 대비) 범위 — globals.css 끝
+    <div className="admin-ui min-h-screen bg-stone">
       <AdminSidebar />
-      <div className="lg:pl-64">
+      <div className="lg:pl-52">
         <AdminHeader />
-        <main className="p-4 pt-16 lg:pt-6 lg:p-6">
+        <main className="p-4 lg:px-6 lg:py-5">
           <AdminErrorBoundary>{children}</AdminErrorBoundary>
         </main>
       </div>

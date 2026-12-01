@@ -3,11 +3,19 @@
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus } from "lucide-react";
 import { Button } from "@/components/common/Button";
 import { createBrowserClient } from "@/lib/supabase/client";
+import { formatDateShort } from "@/lib/utils";
 import { useToast } from "@/components/common/Toast";
 import { Badge, Pagination } from "@/components/common";
+import {
+  AdminToolbar,
+  RowDeleteButton,
+  ToolbarCount,
+  listStyles,
+  rowLinkProps,
+} from "@/components/admin/AdminList";
 import { ConfirmModal } from "@/components/admin/ConfirmModal";
 import { getProgramList, deleteProgram } from "@/domains/program/service";
 import type { Program } from "@/domains/program/model";
@@ -58,64 +66,64 @@ export default function AdminProgramsPage() {
   const totalPages = Math.ceil(total / pageSize);
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <span className="text-body text-muted">총 {total}건</span>
-        <Link href="/admin/programs/new">
-          <Button variant="primary" size="sm">
-            <Plus className="mr-1.5 h-4 w-4" />
-            프로그램 등록
-          </Button>
-        </Link>
-      </div>
+    <div>
+      <AdminToolbar
+        actions={
+          <Link href="/admin/programs/new">
+            <Button variant="primary" size="sm">
+              <Plus className="mr-1.5 h-4 w-4" aria-hidden />
+              프로그램 등록
+            </Button>
+          </Link>
+        }
+      >
+        <ToolbarCount>총 {total}건</ToolbarCount>
+      </AdminToolbar>
 
-      <div className="border border-rule bg-white overflow-x-auto">
-        <div className="grid grid-cols-[1fr_80px_140px_140px_80px] gap-4 border-b border-rule px-4 py-3 text-caption font-medium text-muted bg-stone min-w-[640px]">
+      <div className={listStyles.panel}>
+        {/* 휴대폰: 제목(아래 기간)·상태·삭제만. 기본 상태(활성)는 생략하고 비활성만 표시 */}
+        <div className="grid grid-cols-[minmax(0,1fr)_auto_36px] sm:grid-cols-[minmax(0,1fr)_72px_120px_120px_36px] gap-4 border-b border-rule bg-stone px-4 py-2 text-caption text-muted">
           <span>제목</span>
           <span>상태</span>
-          <span>시작일</span>
-          <span>종료일</span>
-          <span>삭제</span>
+          <span className="hidden sm:block">시작일</span>
+          <span className="hidden sm:block">종료일</span>
+          <span className="sr-only">삭제</span>
         </div>
 
         {isLoading ? (
-          <div className="py-12 text-center text-muted">로딩 중...</div>
+          <div className={listStyles.empty}>불러오는 중...</div>
         ) : programs.length === 0 ? (
-          <div className="py-12 text-center text-muted">등록된 프로그램이 없습니다.</div>
+          <div className={listStyles.empty}>등록된 프로그램이 없습니다.</div>
         ) : (
           programs.map((p) => (
             <div
               key={p.id}
-              className="grid grid-cols-[1fr_80px_140px_140px_80px] items-center gap-4 border-b border-rule px-4 py-3 last:border-b-0 cursor-pointer hover:bg-stone/50 transition-colors min-w-[640px]"
-              onClick={() => router.push(`/admin/programs/${p.id}/edit`)}
+              className="grid grid-cols-[minmax(0,1fr)_auto_36px] sm:grid-cols-[minmax(0,1fr)_72px_120px_120px_36px] items-center gap-4 border-b border-rule px-4 py-2.5 last:border-b-0 cursor-pointer hover:bg-stone transition-colors duration-200"
+              {...rowLinkProps(() => router.push(`/admin/programs/${p.id}/edit`))}
             >
-              <p className="truncate text-body font-medium text-ink">{p.title}</p>
-              <Badge variant={p.is_active ? "success" : "neutral"}>
-                {p.is_active ? "활성" : "비활성"}
-              </Badge>
-              <span className="text-caption text-muted">
-                {p.start_date
-                  ? new Date(p.start_date).toLocaleDateString("ko-KR")
-                  : "-"}
+              <div className="min-w-0">
+                <p className="truncate text-body font-medium text-ink">{p.title}</p>
+                <p className="text-caption text-muted tabular-nums sm:hidden">
+                  {[p.start_date, p.end_date].filter(Boolean).map((d) => formatDateShort(d!)).join(" ~ ")}
+                </p>
+              </div>
+              <span>{!p.is_active && <Badge variant="neutral">비활성</Badge>}</span>
+              <span className="hidden text-secondary text-muted tabular-nums sm:block">
+                {p.start_date ? formatDateShort(p.start_date) : ""}
               </span>
-              <span className="text-caption text-muted">
-                {p.end_date
-                  ? new Date(p.end_date).toLocaleDateString("ko-KR")
-                  : "-"}
+              <span className="hidden text-secondary text-muted tabular-nums sm:block">
+                {p.end_date ? formatDateShort(p.end_date) : ""}
               </span>
-              <button
-                onClick={(e) => { e.stopPropagation(); setDeleteTargetId(p.id); }}
-                className="flex items-center text-muted hover:text-red-500 transition-colors duration-200"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
+              <RowDeleteButton onClick={() => setDeleteTargetId(p.id)} />
             </div>
           ))
         )}
       </div>
 
       {totalPages > 1 && (
+        <div className="mt-4">
         <Pagination currentPage={page} totalPages={totalPages} onPageChange={setPage} variant="simple" />
+        </div>
       )}
       <ConfirmModal
         isOpen={!!deleteTargetId}

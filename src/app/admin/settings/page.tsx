@@ -126,7 +126,7 @@ export default function AdminSettingsPage() {
     <form onSubmit={handleSubmit(onSubmit)} className="max-w-2xl space-y-6">
       {/* 메뉴 노출 설정 */}
       <div className="border border-rule bg-white p-4 md:p-6">
-        <h2 className="mb-4 font-serif text-subhead font-bold text-ink">
+        <h2 className="mb-4 text-subhead font-bold text-ink">
           메뉴 노출 설정
         </h2>
         <p className="mb-4 text-body text-muted">
@@ -169,7 +169,7 @@ export default function AdminSettingsPage() {
 
       {/* SMS 템플릿 */}
       <div className="border border-rule bg-white p-4 md:p-6">
-        <h2 className="mb-4 font-serif text-subhead font-bold text-ink">
+        <h2 className="mb-4 text-subhead font-bold text-ink">
           상담 신청 SMS 템플릿
         </h2>
         <p className="mb-4 text-body text-muted">

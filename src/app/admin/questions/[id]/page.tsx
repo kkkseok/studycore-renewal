@@ -192,12 +192,12 @@ export default function AdminQuestionDetailPage() {
       {/* 질문 정보 */}
       <div className="border border-rule bg-white p-4 md:p-6">
         <div className="mb-4">
-          <h1 className="font-serif text-fluid-h2 font-bold text-ink mb-3">
+          <h2 className="text-fluid-h3 font-bold leading-heading text-ink mb-3">
             {question.is_pinned && (
               <span className="text-teal mr-2">[고정]</span>
             )}
             {question.title}
-          </h1>
+          </h2>
           <button
             type="button"
             onClick={async () => {
@@ -316,7 +316,7 @@ export default function AdminQuestionDetailPage() {
 
       {/* 답변 작성 폼 */}
       <div className="border border-rule bg-white p-4 md:p-6">
-        <h3 className="font-serif text-subhead font-bold text-ink mb-4">
+        <h3 className="text-subhead font-bold text-ink mb-4">
           답변 작성
         </h3>
 

@@ -109,7 +109,7 @@ export default function AdminMemberNewPage() {
       {createdAccount ? (
         /* 생성 완료 화면 */
         <div className="border border-rule bg-white p-8">
-          <h2 className="mb-6 text-center font-serif text-fluid-h2 font-bold text-ink">
+          <h2 className="mb-6 text-center text-fluid-h3 font-bold text-ink">
             계정 생성 완료
           </h2>
 
@@ -207,7 +207,7 @@ export default function AdminMemberNewPage() {
       ) : (
         /* 계정 생성 폼 */
         <div className="border border-rule bg-white p-8">
-          <h2 className="mb-6 text-center font-serif text-fluid-h2 font-bold text-ink">
+          <h2 className="mb-6 text-center text-fluid-h3 font-bold text-ink">
             스태프 계정 생성
           </h2>
 

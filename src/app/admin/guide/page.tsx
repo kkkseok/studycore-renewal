@@ -65,6 +65,12 @@ import type { GuideSection, GuideSectionType } from "@/domains/guide/model";
 import { cn } from "@/lib/utils";
 import { sanitizeHtml } from "@/lib/sanitize";
 
+const GUIDE_TABS: { type: GuideSectionType; label: string }[] = [
+  { type: "onboarding", label: "조교 온보딩" },
+  { type: "manual", label: "재원생 매뉴얼" },
+  { type: "guidance_template", label: "안내 템플릿" },
+];
+
 const ICON_MAP: Record<string, React.ComponentType<{ size?: number; className?: string }>> = {
   FileText, BookOpen, BookMarked, GraduationCap, Clock,
   UtensilsCrossed, Rocket, Users, Settings, HelpCircle,
@@ -114,7 +120,7 @@ function SortableGuideSection({
     <div ref={setNodeRef} style={style} className="bg-white">
       {/* 헤더 행 */}
       <div
-        className="flex items-center gap-3 px-4 py-3 hover:bg-stone/50 transition-colors duration-200 cursor-pointer"
+        className="flex items-center gap-2 px-3 py-3 hover:bg-stone/50 transition-colors duration-200 cursor-pointer sm:gap-3 sm:px-4"
         onClick={onToggleExpanded}
       >
         {canAccessAdmin ? (
@@ -130,7 +136,8 @@ function SortableGuideSection({
         ) : (
           <GripVertical className="h-4 w-4 text-muted flex-shrink-0" />
         )}
-        <span className="font-mono text-caption text-muted w-6 text-right flex-shrink-0">
+        {/* 휴대폰: 순서 번호·배지는 숨겨 제목 폭을 확보 (숨김 여부는 눈 아이콘이 보여 준다) */}
+        <span className="hidden font-mono text-caption text-muted w-6 text-right flex-shrink-0 sm:inline">
           {section.order_index}
         </span>
         <IconByName name={section.icon} size={16} className="text-teal flex-shrink-0" />
@@ -140,17 +147,17 @@ function SortableGuideSection({
 
         {/* 뱃지들 */}
         {section.category && section.category !== "일반" && (
-          <span className="text-caption bg-teal/10 text-teal px-1.5 py-0.5 flex-shrink-0">
+          <span className="hidden text-caption bg-teal/10 text-teal px-1.5 py-0.5 flex-shrink-0 sm:inline">
             {section.category}
           </span>
         )}
         {!section.is_visible && (
-          <span className="text-caption bg-stone text-muted px-1.5 py-0.5 flex-shrink-0">
+          <span className="hidden text-caption bg-stone text-muted px-1.5 py-0.5 flex-shrink-0 sm:inline">
             숨김
           </span>
         )}
         {section.attachments && section.attachments.length > 0 && (
-          <span className="flex items-center gap-1 text-caption bg-navy/5 text-navy px-1.5 py-0.5 flex-shrink-0">
+          <span className="hidden items-center gap-1 text-caption bg-navy/5 text-navy px-1.5 py-0.5 flex-shrink-0 sm:flex">
             <Paperclip size={10} />
             {section.attachments.length}
           </span>
@@ -158,7 +165,7 @@ function SortableGuideSection({
 
         {/* 액션 버튼 (admin만) */}
         {canAccessAdmin && (
-          <div className="flex items-center gap-1.5 flex-shrink-0 ml-2">
+          <div className="flex items-center gap-1 flex-shrink-0 sm:ml-2 sm:gap-1.5">
             <button
               onClick={(e) => {
                 e.stopPropagation();
@@ -166,12 +173,15 @@ function SortableGuideSection({
               }}
               className="p-1 text-muted hover:text-ink transition-colors duration-200 cursor-pointer"
               title={section.is_visible ? "숨기기" : "표시하기"}
+              aria-label={section.is_visible ? "숨기기" : "표시하기"}
             >
               {section.is_visible ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
             </button>
             <Link
               href={`/admin/guide/${section.id}/edit`}
               onClick={(e) => e.stopPropagation()}
+              aria-label="수정"
+              title="수정"
               className="p-1 text-muted hover:text-ink transition-colors duration-200 cursor-pointer"
             >
               <Edit className="h-4 w-4" />
@@ -181,6 +191,8 @@ function SortableGuideSection({
                 e.stopPropagation();
                 onDelete(section.id);
               }}
+              aria-label="삭제"
+              title="삭제"
               className="p-1 text-muted hover:text-red-500 transition-colors duration-200 cursor-pointer"
             >
               <Trash2 className="h-4 w-4" />
@@ -318,41 +330,24 @@ export default function AdminGuidePage() {
 
   return (
     <div className="max-w-4xl space-y-6">
-      {/* 타입 탭 */}
-      <div className="flex border-b border-rule">
-        <button
-          onClick={() => setActiveType("onboarding")}
-          className={cn(
-            "px-4 py-3 text-body font-medium border-b-2 transition-colors duration-200 cursor-pointer",
-            activeType === "onboarding"
-              ? "border-navy text-navy"
-              : "border-transparent text-muted hover:text-ink"
-          )}
-        >
-          조교 온보딩
-        </button>
-        <button
-          onClick={() => setActiveType("manual")}
-          className={cn(
-            "px-4 py-3 text-body font-medium border-b-2 transition-colors duration-200 cursor-pointer",
-            activeType === "manual"
-              ? "border-navy text-navy"
-              : "border-transparent text-muted hover:text-ink"
-          )}
-        >
-          재원생 매뉴얼
-        </button>
-        <button
-          onClick={() => setActiveType("guidance_template")}
-          className={cn(
-            "px-4 py-3 text-body font-medium border-b-2 transition-colors duration-200 cursor-pointer",
-            activeType === "guidance_template"
-              ? "border-navy text-navy"
-              : "border-transparent text-muted hover:text-ink"
-          )}
-        >
-          안내 템플릿
-        </button>
+      {/* 타입 탭 — 휴대폰에서 줄바꿈 대신 가로 스크롤 */}
+      <div className="flex overflow-x-auto border-b border-rule">
+        {GUIDE_TABS.map((tab) => (
+          <button
+            key={tab.type}
+            type="button"
+            onClick={() => setActiveType(tab.type)}
+            aria-pressed={activeType === tab.type}
+            // 문자열 결합: cn()은 text-body(크기)와 text-navy(색)를 같은 묶음으로 보고 하나를 지운다
+            className={`shrink-0 whitespace-nowrap border-b-2 px-3 py-3 text-body font-medium transition-colors duration-200 cursor-pointer sm:px-4 ${
+              activeType === tab.type
+                ? "border-navy text-navy"
+                : "border-transparent text-muted hover:text-ink"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
 
       {/* 상단 */}
