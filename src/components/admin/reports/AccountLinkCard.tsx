@@ -27,7 +27,7 @@ function initialPick(candidates: ReportLinkCandidate[]): RowPick {
  * 계정 일괄 연결 (2026-12-01). 원장이 주 1회~월 1회 몰아서 하는 작업이라 한 화면에서 고르고 한 번에 확정한다.
  * 연결은 확인 창에서 짝 목록을 다시 보여 준 뒤에만 저장한다. 해제도 확인 창을 거친다.
  */
-export function AccountLinkCard() {
+export function AccountLinkCard({ onUnlinkedCount }: { onUnlinkedCount?: (n: number) => void }) {
   const { toast } = useToast();
   const [board, setBoard] = useState<LinkBoard | null>(null);
   const [loadError, setLoadError] = useState(false);
@@ -44,11 +44,12 @@ export function AccountLinkCard() {
       setBoard(b);
       setPicks(Object.fromEntries(b.unlinked.map((u) => [u.account.id, initialPick(u.candidates)])));
       setLoadError(false);
+      onUnlinkedCount?.(b.unlinked.length);
     } catch (e) {
       logger.exception(e, "계정 연결 목록 조회 실패");
       setLoadError(true);
     }
-  }, []);
+  }, [onUnlinkedCount]);
 
   useEffect(() => {
     void load(); // eslint-disable-line react-hooks/set-state-in-effect -- 첫 진입 조회
@@ -95,19 +96,18 @@ export function AccountLinkCard() {
   };
 
   return (
-    <section id="account-link" className="scroll-mt-16">
-      <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-subhead font-bold text-ink">계정 연결</h2>
+    <section aria-label="계정 연결">
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+        <p className="max-w-3xl text-caption text-muted">
+          홈페이지에 가입한 재원생 계정을 명부 학생과 짝지어야 학생이 로그인해서 자기 리포트를 봅니다. 번호가 같은 학생은
+          미리 골라 두었습니다. 이름만 같은 학생은 학교·좌석을 보고 골라 주세요.
+        </p>
         {board && (
           <Button size="sm" onClick={() => setReviewOpen(true)} disabled={busy || selected.length === 0}>
             선택한 {selected.length}명 연결
           </Button>
         )}
       </div>
-      <p className="mb-3 text-caption text-muted">
-        홈페이지에 가입한 재원생 계정을 명부 학생과 짝지어야 학생이 로그인해서 자기 리포트를 봅니다. 번호가 같은 학생은 미리
-        골라 두었습니다. 이름만 같은 학생은 학교·좌석을 보고 골라 주세요.
-      </p>
 
       {loadError ? (
         <div className="border border-rule bg-white px-3 py-8 text-center">

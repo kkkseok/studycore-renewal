@@ -8,12 +8,13 @@ import { useToast } from "@/components/common/Toast";
 import { createBrowserClient } from "@/lib/supabase/client";
 import { logger } from "@/lib/logger";
 import {
+  collectCheckoutFlags,
   getReportSendRecords,
   reportRecipients,
   revokeReportLink,
   type ReportRecipient,
 } from "@/domains/report/service";
-import type { ReportAudience, ReportDataset, ReportSendRecord } from "@/domains/report/model";
+import type { ReportAudience, ReportCorrection, ReportDataset, ReportSendRecord } from "@/domains/report/model";
 import { ymLabel } from "./ExcelPicker";
 
 const POLL_MS = 3000;
@@ -38,10 +39,24 @@ function cellState(r: ReportRecipient, rec: ReportSendRecord | undefined): CellS
  * 월간 리포트 알림톡 발송 (Phase 15 단계 4)
  * 화면의 목록은 미리보기다. 실제 대상·번호·본문은 서버(/api/notify type "report")가 다시 계산한다.
  */
-export function ReportSendCard({ dataset }: { dataset: ReportDataset }) {
+export function ReportSendCard({
+  dataset,
+  corrections,
+  onGoCheckout,
+}: {
+  dataset: ReportDataset;
+  corrections: Record<string, ReportCorrection>;
+  /** 확인 안 한 퇴실 미체크가 있을 때 "보정하러 가기" */
+  onGoCheckout: () => void;
+}) {
   const { toast } = useToast();
   const months = useMemo(() => dataset.months.slice().reverse(), [dataset.months]);
   const [month, setMonth] = useState(months[0] ?? "");
+  // 보내기 전에 알리기만 한다(막지 않음): 보정 전에 보내면 임시 시간이 들어간 리포트가 나간다
+  const pendingCheckout = useMemo(
+    () => (month ? collectCheckoutFlags(dataset, corrections, month).filter((f) => !f.corrected).length : 0),
+    [dataset, corrections, month]
+  );
   const [records, setRecords] = useState<ReportSendRecord[] | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [term, setTerm] = useState("");
@@ -185,12 +200,26 @@ export function ReportSendCard({ dataset }: { dataset: ReportDataset }) {
   if (!months.length) return null;
 
   return (
-    <section>
-      <h2 className="mb-1 text-subhead font-bold text-ink">리포트 알림톡 발송</h2>
+    <section aria-label="리포트 알림톡 발송">
       <p className="mb-3 text-caption text-muted">
         그 달 출결이 있는 학생의 보호자·학생 번호(명부 기준)로 개인 링크를 보냅니다. 이미 보낸 사람에게는 다시
         보내지 않고, 실패한 건만 다시 보냅니다. 링크는 보낸 날부터 60일 동안 열립니다.
       </p>
+      {pendingCheckout > 0 && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border border-[var(--color-status-warning-border)] bg-[var(--color-status-warning-bg)] px-3 py-2">
+          <p className="text-body text-ink">
+            <span className="font-bold">{ymLabel(month)} 퇴실 미체크 {pendingCheckout}건</span>
+            <span className="text-muted">이 아직 확인 전이에요. 보정한 뒤 보내면 리포트 시간이 더 정확합니다.</span>
+          </p>
+          <button
+            type="button"
+            onClick={onGoCheckout}
+            className="text-body font-medium text-navy underline hover:text-teal-dark transition-colors duration-200 cursor-pointer"
+          >
+            보정하러 가기
+          </button>
+        </div>
+      )}
       <AdminToolbar
         actions={
           <Button size="sm" onClick={() => setConfirmOpen(true)} disabled={sending || toSend === 0 || !records}>

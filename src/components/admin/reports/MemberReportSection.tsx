@@ -142,7 +142,7 @@ export function MemberReportSection({
           </p>
           <p className="mt-1 text-caption text-muted">
             명부 학생과 연결해야 리포트가 보입니다. 여러 명은{" "}
-            <Link href="/admin/reports#account-link" className="text-navy underline hover:text-teal-dark transition-colors duration-200 cursor-pointer">
+            <Link href="/admin/reports?tab=link" className="text-navy underline hover:text-teal-dark transition-colors duration-200 cursor-pointer">
               학습 리포트 → 계정 연결
             </Link>
             에서 한꺼번에 할 수 있습니다.

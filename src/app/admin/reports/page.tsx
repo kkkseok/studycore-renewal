@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/common/Button";
 import { AttendanceUploadCard } from "@/components/admin/reports/AttendanceUploadCard";
 import { RosterUploadCard } from "@/components/admin/reports/RosterUploadCard";
@@ -10,17 +11,35 @@ import { AccountLinkCard } from "@/components/admin/reports/AccountLinkCard";
 import { ymLabel } from "@/components/admin/reports/ExcelPicker";
 import { createBrowserClient } from "@/lib/supabase/client";
 import { logger } from "@/lib/logger";
-import { loadReportDataset } from "@/domains/report/service";
+import { collectCheckoutFlags, loadReportDataset } from "@/domains/report/service";
 import type { ReportCorrection, ReportDataset } from "@/domains/report/model";
 
+type Tab = "upload" | "checkout" | "link" | "send";
+
+/** 월간 작업 순서대로 번호 (업로드 → 보정 → 발송). 계정 연결은 주 1회~월 1회 따로 */
+const TABS: { key: Tab; label: string }[] = [
+  { key: "upload", label: "1 업로드" },
+  { key: "checkout", label: "2 퇴실 보정" },
+  { key: "link", label: "3 계정 연결" },
+  { key: "send", label: "4 알림톡 발송" },
+];
+const isTab = (v: string | null): v is Tab => TABS.some((t) => t.key === v);
+
 /**
- * 월간 학습 리포트 관리 (Phase 15 단계 2)
- * 출결·명부 엑셀 업로드와 퇴실 미체크 보정. report.studycore.kr 원장 화면과 같은 데이터(rpt_*)를 쓴다.
+ * 월간 학습 리포트 관리 (Phase 15). 기능마다 쓰는 때가 달라 탭으로 나눈다(2026-12-01 원장 요청).
+ * 탭은 주소(?tab=)에 남겨 새로고침·다른 화면의 링크(상담 화면 "보정하러 가기", 회원 상세 "계정 연결")가 그 탭으로 열린다.
+ * 탭 내용은 모두 그려 두고 보이는 것만 바꾼다 — 탭을 오가도 업로드 미리보기·발송 진행 상황이 사라지지 않게.
  */
 export default function AdminReportsPage() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const tab: Tab = isTab(tabParam) ? tabParam : "upload";
+
   const [dataset, setDataset] = useState<ReportDataset | null>(null);
   const [corrections, setCorrections] = useState<Record<string, ReportCorrection>>({});
   const [loadError, setLoadError] = useState(false);
+  const [unlinkedCount, setUnlinkedCount] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     setLoadError(false);
@@ -38,13 +57,7 @@ export default function AdminReportsPage() {
     void load(); // eslint-disable-line react-hooks/set-state-in-effect -- 첫 진입 조회
   }, [load]);
 
-  // 다른 화면에서 #account-link·#checkout으로 들어오면, 데이터가 그려진 뒤 그 칸으로 이동
-  const ready = !!dataset;
-  useEffect(() => {
-    if (!ready || !window.location.hash) return;
-    const t = setTimeout(() => document.querySelector(window.location.hash)?.scrollIntoView(), 300);
-    return () => clearTimeout(t);
-  }, [ready]);
+  const setTab = (t: Tab) => router.replace(`/admin/reports?tab=${t}`, { scroll: false });
 
   const handleCorrectionChanged = (key: string, date: string, c: ReportCorrection | null) => {
     setCorrections((prev) => {
@@ -54,6 +67,17 @@ export default function AdminReportsPage() {
       return next;
     });
   };
+
+  // 탭 옆 숫자: 최근 달의 확인 안 한 퇴실 미체크, 연결 안 된 계정
+  const latestMonth = dataset?.months[dataset.months.length - 1] ?? null;
+  const pendingCheckout = useMemo(
+    () =>
+      dataset && latestMonth
+        ? collectCheckoutFlags(dataset, corrections, latestMonth).filter((f) => !f.corrected).length
+        : 0,
+    [dataset, corrections, latestMonth]
+  );
+  const badge: Partial<Record<Tab, number>> = { checkout: pendingCheckout, link: unlinkedCount ?? 0 };
 
   if (loadError) {
     return (
@@ -75,7 +99,7 @@ export default function AdminReportsPage() {
   const withContact = dataset.students.filter((s) => s.profile?.phoneGuardian || s.profile?.phoneStudent).length;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <p className="text-body text-ink">
         반영된 월{" "}
         <span className="font-medium">
@@ -84,20 +108,53 @@ export default function AdminReportsPage() {
         <span className="text-muted"> · 연락처 있는 학생 {withContact}명</span>
       </p>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <AttendanceUploadCard dataset={dataset} onSaved={() => void load()} />
-        <RosterUploadCard dataset={dataset} onSaved={() => void load()} />
+      {/* 휴대폰에서는 줄바꿈 대신 가로 스크롤 (가이드 화면 탭과 같은 모양) */}
+      <div role="tablist" aria-label="학습 리포트 작업" className="flex overflow-x-auto border-b border-rule">
+        {TABS.map((t) => {
+          const active = tab === t.key;
+          const n = badge[t.key] ?? 0;
+          return (
+            <button
+              key={t.key}
+              type="button"
+              role="tab"
+              id={`tab-${t.key}`}
+              aria-selected={active}
+              aria-controls={`panel-${t.key}`}
+              onClick={() => setTab(t.key)}
+              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-3 text-body font-medium transition-colors duration-200 cursor-pointer sm:px-4 ${
+                active ? "border-navy text-navy" : "border-transparent text-muted hover:text-ink"
+              }`}
+            >
+              {t.label}
+              {n > 0 && (
+                <span className="min-w-5 bg-[var(--color-status-warning-bg)] px-1.5 text-caption tabular-nums text-[var(--color-status-warning)]">
+                  {n}
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
 
-      <CheckoutFlagList
-        dataset={dataset}
-        corrections={corrections}
-        onCorrectionChanged={handleCorrectionChanged}
-      />
+      <div role="tabpanel" id="panel-upload" aria-labelledby="tab-upload" hidden={tab !== "upload"}>
+        <div className="grid gap-4 lg:grid-cols-2">
+          <AttendanceUploadCard dataset={dataset} onSaved={() => void load()} />
+          <RosterUploadCard dataset={dataset} onSaved={() => void load()} />
+        </div>
+      </div>
 
-      <AccountLinkCard />
+      <div role="tabpanel" id="panel-checkout" aria-labelledby="tab-checkout" hidden={tab !== "checkout"}>
+        <CheckoutFlagList dataset={dataset} corrections={corrections} onCorrectionChanged={handleCorrectionChanged} />
+      </div>
 
-      <ReportSendCard dataset={dataset} />
+      <div role="tabpanel" id="panel-link" aria-labelledby="tab-link" hidden={tab !== "link"}>
+        <AccountLinkCard onUnlinkedCount={setUnlinkedCount} />
+      </div>
+
+      <div role="tabpanel" id="panel-send" aria-labelledby="tab-send" hidden={tab !== "send"}>
+        <ReportSendCard dataset={dataset} corrections={corrections} onGoCheckout={() => setTab("checkout")} />
+      </div>
     </div>
   );
 }

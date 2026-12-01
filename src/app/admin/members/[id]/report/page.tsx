@@ -69,7 +69,7 @@ export default function CounselReportPage() {
             이 계정은 아직 명부 학생과 연결되지 않았습니다. 회원 상세에서 먼저 연결하세요.
           </p>
         )}
-        {state.kind === "ok" && <ReportView data={state.data} correctionHref="/admin/reports#checkout" />}
+        {state.kind === "ok" && <ReportView data={state.data} correctionHref="/admin/reports?tab=checkout" />}
       </main>
     </div>
   );
