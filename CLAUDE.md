@@ -35,18 +35,20 @@ npx playwright test --project=member   # 재원생만
 npx playwright test e2e/tests/public/home.spec.ts   # 파일 하나만
 npx playwright test -g "<테스트명>"                  # 이름으로 하나만
 E2E_WRITE=1 npx playwright test e2e/tests/admin/consultation-flow.spec.ts   # 상담 쓰기 흐름 (데이터를 만들고 지움 — 운영 DB에 연결된 서버에서는 금지)
+TZ=Asia/Seoul node scripts/report-parity.cjs   # 리포트 집계(src/domains/report/calc)를 studycore-dashboard 결과와 비교
 ```
-단위 테스트(Jest/Vitest)는 없다. 자동 테스트는 Playwright E2E뿐.
+단위 테스트(Jest/Vitest)는 없다. 자동 테스트는 Playwright E2E와 리포트 비교 스크립트뿐. 리포트 집계는 출결 시각을 실행 환경의 시간대로 해석하므로 `TZ=Asia/Seoul`을 빼면 결과가 달라진다.
 
 ## 디렉터리 구조
 ```
 src/app/               대부분의 페이지가 최상위에 직접 위치: blog, consult, notices, manual, questions,
-                       guide, my, system, login, auth, privacy, terms, pending-approval, account-inactive
+                       guide, my, system, login, auth, privacy, terms, pending-approval, account-inactive,
+                       report/[token] (월간 리포트 개인 링크, 로그인 없이 열림)
 src/app/(public)/      about, reviews (목록)
 src/app/(member)/      meal, reviews/write
 src/app/admin/         어드민 (admin 권한, /admin/guide·/admin/consultations는 assistant 허용)
 src/app/landing/[slug]/ 광고 랜딩 HTML 게이트웨이 (Route Handler, landing_pages 테이블)
-src/app/api/           Route Handlers: auth/staff-login, admin/create-staff, consult, notify,
+src/app/api/           Route Handlers: auth/staff-login, admin/create-staff, admin/report-purge, consult, notify,
                        webhook/lead (랜딩 리드), meta/pageview (CAPI PageView)
 src/domains/           DDD 3파일 패턴 — 상세: src/domains/CLAUDE.md
 src/components/        UI 컴포넌트 — 브랜드/패턴: src/components/CLAUDE.md
@@ -56,6 +58,7 @@ src/lib/               audit.ts(감사 로그) · rate-limit.ts · sanitize.ts �
 src/stores/ src/hooks/ Zustand 스토어 / 커스텀 훅
 supabase/migrations/   스키마 변경 SQL (번호 순) · supabase/functions/: 알림 Edge Function
 e2e/                   E2E 테스트 (Playwright) — helpers, fixtures, tests/{public,auth,admin,member}
+scripts/               report-parity.cjs (리포트 집계 비교)
 ```
 `(public)`/`(member)` 라우트 그룹은 일부 페이지만 묶는다. 접근 제어는 그룹이 아니라 middleware가 결정한다.
 
@@ -86,6 +89,7 @@ e2e/                   E2E 테스트 (Playwright) — helpers, fixtures, tests/{
 | Notice | 공지사항. visibility: `public`(전체 공개) vs `members_only`(회원 공개) | 비로그인·승인 대기·비활성 계정은 public만 조회 (RLS, 063) |
 | MealPeriod | 도시락 신청 기간. selection: `weekday`(요일) vs `date`(날짜) | |
 | Question | 재원생 Q&A. status: `pending→answered` | |
+| 학습 리포트 (report) | 독서실 입·퇴실 엑셀로 만드는 월간 리포트(Phase 15, `rpt_*`). 하루는 새벽 5시에 나뉘고, 1일 정오 전 기록은 전달에서 넘어온 것으로 보고 뺀다. 학생 키는 이름이고, 같은 이름이 겹칠 때만 `이름#좌석`이 된다. 원장이 "계정 연결"로 홈페이지 계정과 묶는다 | 리포트 학생 ≠ 재원생 계정(연결 전에는 무관). 상담 기록(Counseling)과 별개 |
 
 ## 코딩 규칙
 
