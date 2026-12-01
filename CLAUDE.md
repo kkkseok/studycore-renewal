@@ -97,7 +97,7 @@ e2e/                   E2E 테스트 (Playwright) — helpers, fixtures, tests/{
 6. 로그아웃 시 `router.push()` → `window.location.href = "/"` 사용 (전체 리로드)
 7. `SIGNED_OUT`에서 `setUser`/`setProfile` 개별 호출 → `logout()` 한 번 호출
 8. 도메인 repository→repository 직접 호출 → service→service만 허용
-9. `cn()`/`twMerge`에 커스텀 `text-*` 색상과 `text-*` 폰트 크기를 함께 전달 → twMerge가 동일 그룹으로 인식하여 하나를 삭제함. Button 컴포넌트처럼 내부 클래스는 문자열 결합 사용
+9. `cn()`/`twMerge`에 커스텀 `text-*` 색상과 `text-*` 폰트 크기를 함께 전달 → twMerge가 동일 그룹으로 인식하여 뒤에 온 것만 남긴다(색이 뒤면 크기가, 크기가 뒤면 색이 사라짐). Button·Badge·SectionHeader처럼 내부 클래스는 문자열 결합 사용
 
 ### 필수 패턴
 - 모든 폼: react-hook-form + zod

@@ -1,5 +1,3 @@
-import { cn } from "@/lib/utils";
-
 /**
  * 범용 배지 variant
  *
@@ -61,12 +59,10 @@ export function Badge({
 }: BadgeProps) {
   return (
     <span
-      className={cn(
-        "inline-flex items-center border font-medium",
-        variantStyles[variant],
-        size === "sm" ? "px-2 py-0.5 text-caption" : "px-2.5 py-1 text-body",
-        className
-      )}
+      // 문자열 결합: cn()은 글자 크기(text-caption·text-body)와 글자 색을 같은 묶음으로 보고 색을 지운다
+      className={`inline-flex items-center border font-medium ${variantStyles[variant]} ${
+        size === "sm" ? "px-2 py-0.5 text-caption" : "px-2.5 py-1 text-body"
+      } ${className ?? ""}`}
     >
       {children}
     </span>

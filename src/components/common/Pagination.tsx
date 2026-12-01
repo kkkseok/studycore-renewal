@@ -83,12 +83,12 @@ export function Pagination({
           <button
             key={p}
             onClick={() => onPageChange(p as number)}
-            className={cn(
-              "w-10 h-10 text-body font-medium border cursor-pointer transition-colors duration-200",
+            // 문자열 결합: cn()은 text-body(크기)와 text-white(색)를 같은 묶음으로 보고 크기를 지운다
+            className={`h-10 w-10 border text-body font-medium transition-colors duration-200 cursor-pointer ${
               p === currentPage
-                ? "bg-navy border-navy text-white"
+                ? "border-navy bg-navy text-white"
                 : "border-rule text-ink hover:border-navy"
-            )}
+            }`}
           >
             {p}
           </button>

@@ -1,6 +1,5 @@
 "use client";
 
-import { cn } from "@/lib/utils";
 import type { UserStatusType } from "@/domains/user/model";
 
 interface StatusBadgeProps {
@@ -33,11 +32,10 @@ export function StatusBadge({ status, size = "md", labels }: StatusBadgeProps) {
 
   return (
     <span
-      className={cn(
-        "inline-flex items-center border font-medium",
-        config.className,
+      // 문자열 결합: cn()은 글자 크기(text-caption·text-body)와 글자 색을 같은 묶음으로 보고 색을 지운다
+      className={`inline-flex items-center border font-medium ${config.className} ${
         size === "sm" ? "px-2 py-0.5 text-caption" : "px-2.5 py-1 text-body"
-      )}
+      }`}
     >
       {label}
     </span>
@@ -74,11 +72,10 @@ export function QuestionStatusBadge({
 
   return (
     <span
-      className={cn(
-        "inline-flex items-center border font-medium",
-        config.className,
+      // 문자열 결합: cn()은 글자 크기(text-caption·text-body)와 글자 색을 같은 묶음으로 보고 색을 지운다
+      className={`inline-flex items-center border font-medium ${config.className} ${
         size === "sm" ? "px-2 py-0.5 text-caption" : "px-2.5 py-1 text-body"
-      )}
+      }`}
     >
       {config.label}
     </span>

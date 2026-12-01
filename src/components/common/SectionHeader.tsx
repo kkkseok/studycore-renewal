@@ -68,34 +68,26 @@ export function SectionHeader({
 }: SectionHeaderProps) {
   const isDark = theme === "dark";
 
+  // 글자 크기(text-label·text-fluid-*·text-reading)와 글자 색을 cn()에 함께 넘기면
+  // twMerge가 같은 묶음으로 보고 크기를 지운다(루트 CLAUDE.md 금지 9) → 문자열 결합
+
   const content = (
     <div className={cn(align === "center" && "text-center")}>
       {label && (
-        <span
-          className={cn(
-            "font-mono text-label font-bold tracking-label uppercase block",
-            "text-teal"
-          )}
-        >
+        <span className="block font-mono text-label font-bold uppercase tracking-label text-teal">
           {label}
         </span>
       )}
       <Tag
-        className={cn(
-          "font-serif font-black leading-heading tracking-heading",
-          titleSizeMap[titleSize],
-          isDark ? "text-on-dark" : "text-ink",
-          label && "mt-4"
-        )}
+        className={`font-serif font-black leading-heading tracking-heading ${titleSizeMap[titleSize]} ${
+          isDark ? "text-on-dark" : "text-ink"
+        }${label ? " mt-4" : ""}`}
       >
         {title}
       </Tag>
       {description && (
         <p
-          className={cn(
-            "text-reading leading-prose mt-3",
-            isDark ? "text-on-dark-muted" : "text-muted"
-          )}
+          className={`mt-3 text-reading leading-prose ${isDark ? "text-on-dark-muted" : "text-muted"}`}
         >
           {description}
         </p>
