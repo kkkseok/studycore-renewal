@@ -7,6 +7,7 @@ import { computeMonth } from "@/domains/report/calc/aggregate";
 import { previousMonth } from "@/domains/report/service";
 import type { ClassAverage, ComputedMonth, ReportViewData } from "@/domains/report/model";
 import { DayDetailModal } from "./DayDetailModal";
+import { DailyFlow, DowPattern, EntryHours, MonthInsights, YearBars } from "./ReportCharts";
 import { DOW, deltaSentence, dowOf, fmtHM, pad2, ymLabel } from "./format";
 
 /**
@@ -83,9 +84,10 @@ export function ReportView({
         <>
           {current.provisionalDays > 0 && <PendingNotice m={current} correctionHref={correctionHref} />}
           <SummaryCards m={current} prev={previous} />
+          <YearBars data={data} month={month} onPick={setMonth} />
           <ClassCompare name={data.student.name} m={current} ca={data.classAverages[month] ?? null} />
           <Calendar month={month} m={current} openDays={data.openDays[month] ?? []} onOpen={setOpenDate} />
-          <MoreDetails m={current} />
+          <MoreDetails m={current} month={month} openDays={data.openDays[month] ?? []} />
 
           {openDate && current.days[openDate] && (
             <DayDetailModal date={openDate} day={current.days[openDate]} onClose={() => setOpenDate(null)} />
@@ -318,37 +320,22 @@ function Calendar({
   );
 }
 
-/** 보조 지표는 접어 둔다 */
-function MoreDetails({ m }: { m: ComputedMonth }) {
+/** 이번 달 자세히 — 문장 요약·일별 흐름·요일별·입실 시간대는 접어 둔다(첫 화면은 간결하게) */
+function MoreDetails({ m, month, openDays }: { m: ComputedMonth; month: string; openDays: string[] }) {
   return (
     <details className="border border-rule bg-white">
       <summary className="cursor-pointer px-4 py-3 text-body text-ink hover:bg-stone transition-colors duration-200">
-        자세히 보기 <span className="text-caption text-muted">평일·주말 평균, 가장 많이 공부한 날</span>
+        이번 달 자세히 보기{" "}
+        <span className="text-caption text-muted">한눈에 보기 · 일별 흐름 · 요일별 평균 · 입실 시간대</span>
       </summary>
-      <dl className="grid gap-x-6 gap-y-2 border-t border-rule px-4 py-3 text-body sm:grid-cols-2">
-        <div className="flex justify-between gap-3">
-          <dt className="text-muted">평일 하루 평균</dt>
-          <dd className="tabular-nums text-ink">{fmtHM(m.weekdayAvgSec)}</dd>
+      <div className="space-y-3 border-t border-rule bg-stone/50 p-3">
+        <MonthInsights m={m} />
+        <DailyFlow m={m} month={month} openDays={openDays} />
+        <div className="grid gap-3 md:grid-cols-2">
+          <DowPattern m={m} />
+          <EntryHours m={m} />
         </div>
-        <div className="flex justify-between gap-3">
-          <dt className="text-muted">주말 하루 평균</dt>
-          <dd className="tabular-nums text-ink">{fmtHM(m.weekendAvgSec)}</dd>
-        </div>
-        <div className="flex justify-between gap-3">
-          <dt className="text-muted">가장 많이 공부한 날</dt>
-          <dd className="tabular-nums text-ink">
-            {m.maxDay
-              ? `${Number(m.maxDay.date.slice(5, 7))}월 ${Number(m.maxDay.date.slice(8))}일 · ${fmtHM(m.maxDay.netSec)}`
-              : "-"}
-          </dd>
-        </div>
-        {m.correctedDays > 0 && (
-          <div className="flex justify-between gap-3">
-            <dt className="text-muted">보정한 날</dt>
-            <dd className="tabular-nums text-ink">{m.correctedDays}일</dd>
-          </div>
-        )}
-      </dl>
+      </div>
       <p className="border-t border-rule px-4 py-2 text-caption text-muted">
         순공부시간은 입실부터 퇴실까지에서 외출 시간을 뺀 시간입니다. 자정을 넘겨 새벽 5시 전까지 공부한 시간은 전날로 셉니다.
       </p>
