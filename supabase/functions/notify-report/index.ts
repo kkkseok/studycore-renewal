@@ -18,7 +18,8 @@ import { rejectUnlessServiceRole } from "../_shared/auth.ts";
 import { logNotification } from "../_shared/notification-logger.ts";
 
 interface ReportJob {
-  sendId: string;
+  /** report_sends 줄. 시험 발송은 없음 → 상태 갱신 없이 결과만 돌려준다 */
+  sendId?: string;
   to: string;
   recipientName: string;
   audience: "guardian" | "student";
@@ -36,15 +37,24 @@ const json = (body: unknown, status: number) =>
 function isJob(j: unknown): j is ReportJob {
   const x = j as ReportJob;
   return (
-    !!x && typeof x.sendId === "string" && typeof x.to === "string" && typeof x.fallbackText === "string" &&
-    typeof x.logText === "string" && typeof x.variables === "object" && x.variables !== null
+    !!x && (x.sendId === undefined || typeof x.sendId === "string") && typeof x.to === "string" &&
+    typeof x.fallbackText === "string" && typeof x.logText === "string" &&
+    typeof x.variables === "object" && x.variables !== null
   );
 }
 
-async function runJobs(jobs: ReportJob[], templateId: string, sentBy: string | undefined) {
+type JobResult = { success: boolean; sentVia?: string; error?: string };
+
+async function runJobs(
+  jobs: ReportJob[],
+  templateId: string,
+  sentBy: string | undefined,
+  test: boolean
+): Promise<JobResult[]> {
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   let sent = 0;
   let failed = 0;
+  const results: JobResult[] = [];
   for (const job of jobs) {
     let result: Awaited<ReturnType<typeof sendAlimtalk>>;
     try {
@@ -61,19 +71,22 @@ async function runJobs(jobs: ReportJob[], templateId: string, sentBy: string | u
     }
     if (result.success) sent++;
     else failed++;
+    results.push({ success: result.success, sentVia: result.sentVia, error: result.success ? undefined : result.error });
 
-    const now = new Date().toISOString();
-    const { error: updateError } = await supabase
-      .from("report_sends")
-      .update({
-        status: result.success ? "sent" : "failed",
-        sent_via: result.success ? result.sentVia ?? "alimtalk" : null,
-        error: result.success ? null : (result.error ?? "발송 실패").slice(0, 500),
-        sent_at: result.success ? now : null,
-        updated_at: now,
-      })
-      .eq("id", job.sendId);
-    if (updateError) console.error("report_sends 갱신 실패:", job.sendId, updateError.message);
+    if (job.sendId) {
+      const now = new Date().toISOString();
+      const { error: updateError } = await supabase
+        .from("report_sends")
+        .update({
+          status: result.success ? "sent" : "failed",
+          sent_via: result.success ? result.sentVia ?? "alimtalk" : null,
+          error: result.success ? null : (result.error ?? "발송 실패").slice(0, 500),
+          sent_at: result.success ? now : null,
+          updated_at: now,
+        })
+        .eq("id", job.sendId);
+      if (updateError) console.error("report_sends 갱신 실패:", job.sendId, updateError.message);
+    }
 
     await logNotification({
       type: result.sentVia === "sms" ? "sms" : "alimtalk",
@@ -85,10 +98,10 @@ async function runJobs(jobs: ReportJob[], templateId: string, sentBy: string | u
       error_message: result.success ? undefined : result.error,
       sent_by: sentBy,
       metadata: {
-        trigger: "report",
+        trigger: test ? "report_test" : "report",
         month: job.variables["월"],
         audience: job.audience,
-        reportSendId: job.sendId,
+        reportSendId: job.sendId ?? null,
         sentVia: result.sentVia,
         alimtalkError: result.alimtalkError,
       },
@@ -96,7 +109,8 @@ async function runJobs(jobs: ReportJob[], templateId: string, sentBy: string | u
 
     await new Promise((r) => setTimeout(r, 100)); // Solapi 속도 제한
   }
-  console.log(`notify-report 완료: 성공 ${sent} · 실패 ${failed}`);
+  console.log(`notify-report 완료${test ? "(시험)" : ""}: 성공 ${sent} · 실패 ${failed}`);
+  return results;
 }
 
 serve(async (req: Request) => {
@@ -106,7 +120,7 @@ serve(async (req: Request) => {
   const unauthorized = rejectUnlessServiceRole(req);
   if (unauthorized) return unauthorized;
 
-  let body: { jobs?: unknown; sentBy?: string };
+  let body: { jobs?: unknown; sentBy?: string; wait?: boolean; test?: boolean };
   try {
     body = await req.json();
   } catch {
@@ -122,7 +136,18 @@ serve(async (req: Request) => {
     return json({ error: "리포트 알림톡 템플릿 ID(REPORT_TEMPLATE_ID)가 설정되지 않았습니다." }, 503);
   }
 
-  const work = runJobs(jobs, templateId, body.sentBy).catch((e) => console.error("notify-report 실패:", e));
+  const test = body.test === true;
+  // 시험 발송(한 건)은 결과를 기다려 돌려준다 — 원장 화면에 성공·수단·실패 사유를 바로 보여 주려고
+  if (body.wait === true) {
+    if (jobs.length > 5) return json({ error: "결과를 기다리는 발송은 5건까지입니다." }, 400);
+    const results = await runJobs(jobs, templateId, body.sentBy, test);
+    return json(
+      { sent: results.filter((r) => r.success).length, failed: results.filter((r) => !r.success).length, results },
+      200
+    );
+  }
+
+  const work = runJobs(jobs, templateId, body.sentBy, test).catch((e) => console.error("notify-report 실패:", e));
   if (typeof EdgeRuntime !== "undefined" && EdgeRuntime?.waitUntil) {
     EdgeRuntime.waitUntil(work);
     return json({ accepted: jobs.length }, 202);

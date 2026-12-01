@@ -714,6 +714,61 @@ export async function prepareReportSends(
   return { jobs, alreadySent, inProgress: inProgress + unused.length, noPhone };
 }
 
+/** 시험 발송 링크 유효 기간 */
+export const REPORT_TEST_LINK_DAYS = 7;
+
+/**
+ * 서버 전용: 시험 발송 한 건 — 원장이 고른 학생의 리포트를 원장이 입력한 번호 하나로.
+ * report_sends(발송 기록·중복 방지)에는 넣지 않으므로 실제 발송 대상·건수에 영향이 없다. 링크는 7일 뒤 닫힌다.
+ */
+export async function prepareReportTestSend(
+  admin: SupabaseClient,
+  input: { month: string; studentKey: string; phone: string; sentBy: string; siteUrl: string }
+): Promise<ReportSendJob> {
+  const phone = normalizeReportPhone(input.phone);
+  if (!phone) throw new Error("휴대폰 번호(010으로 시작) 형식이 아닙니다.");
+  const row = await reportRepo.getReportStudentByKey(admin, input.studentKey);
+  if (!row || !row.data?.months?.[input.month]) throw new Error("그 달 출결이 있는 학생이 아닙니다.");
+  const [meta, corrections] = await Promise.all([
+    reportRepo.getReportMeta(admin),
+    reportRepo.getCorrectionsByStudent(admin, row.key),
+  ]);
+  const getCorr: GetCorrection = (_k, date) => corrections[date] ?? null;
+  const mwp = computeMonthWithPrevious({ key: row.key, name: row.name, months: row.data.months }, input.month, meta, getCorr);
+  if (!mwp.current) throw new Error("그 달 리포트를 계산하지 못했습니다.");
+
+  const expiresAt = new Date(Date.now() + REPORT_TEST_LINK_DAYS * 24 * 60 * 60 * 1000);
+  const token = newReportToken();
+  await reportRepo.insertReportLinks(admin, [
+    {
+      token_hash: await sha256Hex(token),
+      student_key: row.key,
+      month: input.month,
+      audience: "guardian",
+      expires_at: expiresAt.toISOString(),
+      created_by: input.sentBy,
+    },
+  ]);
+  const message = buildReportMessage({
+    studentName: row.name,
+    month: input.month,
+    totalNetSec: mwp.current.totalNetSec,
+    previousNetSec: mwp.previous ? mwp.previous.totalNetSec : null,
+    attendanceDays: mwp.current.attendanceDays,
+    expiresAt,
+    token,
+    siteUrl: input.siteUrl,
+  });
+  return {
+    to: phone,
+    recipientName: `${row.name} (시험 발송)`,
+    audience: "guardian",
+    variables: message.variables,
+    fallbackText: message.fallbackText,
+    logText: message.logText,
+  };
+}
+
 /** 서버 전용: Edge Function 호출이 실패하면 선점한 건을 실패로 돌려 다시 보낼 수 있게 */
 export async function failReportSends(admin: SupabaseClient, sendIds: string[], message: string): Promise<void> {
   await reportRepo.markReportSendsFailed(admin, sendIds, message);

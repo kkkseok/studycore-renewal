@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient, createAdminClient, createServiceRoleClient } from "@/lib/supabase/server";
 import { hasAdminAccess, isStaffRole } from "@/lib/constants";
 import { AUDIT_ACTIONS, AUDIT_RESOURCES, createAuditLog } from "@/lib/audit";
-import { failReportSends, prepareReportSends } from "@/domains/report/service";
+import { failReportSends, prepareReportSends, prepareReportTestSend } from "@/domains/report/service";
 
 /**
  * 알림 발송 API Route (서버사이드)
@@ -16,10 +16,11 @@ import { failReportSends, prepareReportSends } from "@/domains/report/service";
  * - notice:  admin만.
  * - custom:  admin만. recipients/message는 서버에서 한도(개수·길이) 검증.
  * - report:  admin만. 클라이언트는 월만 보낸다. 대상·번호·링크·본문은 서버가 리포트 데이터로 계산(sendMonthlyReports).
+ * - report_test: admin만. 월·학생 키·받을 번호 하나. 발송 기록(report_sends)에 넣지 않고 결과를 기다려 돌려준다.
  */
 
-const VALID_TYPES = new Set(["question", "answer", "notice", "custom", "report"]);
-const ADMIN_ONLY_TYPES = new Set(["notice", "custom", "report"]);
+const VALID_TYPES = new Set(["question", "answer", "notice", "custom", "report", "report_test"]);
+const ADMIN_ONLY_TYPES = new Set(["notice", "custom", "report", "report_test"]);
 const MAX_CUSTOM_RECIPIENTS = 500;
 const MAX_CUSTOM_MESSAGE_LENGTH = 1000;
 
@@ -89,6 +90,9 @@ export async function POST(request: NextRequest) {
 
     if (type === "report") {
       return await sendMonthlyReports(createServiceRoleClient(), supabase, user.id, body.month);
+    }
+    if (type === "report_test") {
+      return await sendReportTest(createServiceRoleClient(), supabase, user.id, body);
     }
 
     let functionName: string;
@@ -339,7 +343,7 @@ async function sendMonthlyReports(admin: AdminClient, supabase: ServerClient, us
   };
   if (!plan.jobs.length) return NextResponse.json({ success: true, ...summary });
 
-  const sendIds = plan.jobs.map((j) => j.sendId);
+  const sendIds = plan.jobs.map((j) => j.sendId).filter((id): id is string => !!id);
   let edgeError: string | null = null;
   try {
     const res = await fetch(`${supabaseUrl}/functions/v1/notify-report`, {
@@ -367,4 +371,61 @@ async function sendMonthlyReports(admin: AdminClient, supabase: ServerClient, us
     changes: { month, queued: summary.queued },
   });
   return NextResponse.json({ success: true, ...summary });
+}
+
+/**
+ * 리포트 시험 발송 한 건 (원장 번호로 먼저 받아 보기).
+ * 실제 발송과 같은 Edge Function·같은 본문을 쓰되, 응답을 기다려 성공·실패·수단(알림톡/문자)을 바로 돌려준다.
+ */
+async function sendReportTest(admin: AdminClient, supabase: ServerClient, userId: string, body: Record<string, unknown>) {
+  const month = typeof body.month === "string" && /^\d{4}-\d{2}$/.test(body.month) ? body.month : null;
+  const studentKey = typeof body.studentKey === "string" && body.studentKey.length <= 100 ? body.studentKey : null;
+  const phone = typeof body.phone === "string" && body.phone.length <= 20 ? body.phone : null;
+  if (!month || !studentKey || !phone) {
+    return NextResponse.json({ success: false, error: "월·학생·받을 번호가 필요합니다." }, { status: 400 });
+  }
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
+  if (!supabaseUrl || !serviceRoleKey || !siteUrl) {
+    return NextResponse.json({ success: false, error: "서버 설정 오류" }, { status: 500 });
+  }
+
+  let job;
+  try {
+    job = await prepareReportTestSend(admin, { month, studentKey, phone, sentBy: userId, siteUrl });
+  } catch (e) {
+    return NextResponse.json({ success: false, error: e instanceof Error ? e.message : "준비 실패" }, { status: 400 });
+  }
+
+  let result: { sent?: number; failed?: number; results?: { success: boolean; sentVia?: string; error?: string }[]; error?: string };
+  try {
+    const res = await fetch(`${supabaseUrl}/functions/v1/notify-report`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${serviceRoleKey}` },
+      body: JSON.stringify({ jobs: [job], sentBy: userId, wait: true, test: true }),
+    });
+    result = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return NextResponse.json(
+        { success: false, error: result.error || `발송 함수 오류 (${res.status})` },
+        { status: 502 }
+      );
+    }
+  } catch (e) {
+    return NextResponse.json({ success: false, error: e instanceof Error ? e.message : String(e) }, { status: 502 });
+  }
+
+  const one = result.results?.[0];
+  await createAuditLog(supabase, {
+    actorId: userId,
+    action: AUDIT_ACTIONS.REPORT_TEST_SEND,
+    resourceType: AUDIT_RESOURCES.REPORT,
+    changes: { month, success: !!one?.success, sentVia: one?.sentVia ?? null },
+  });
+  return NextResponse.json({
+    success: !!one?.success,
+    sentVia: one?.sentVia ?? null,
+    error: one?.success ? undefined : one?.error ?? "발송 결과를 받지 못했습니다.",
+  });
 }

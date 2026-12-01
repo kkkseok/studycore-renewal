@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AdminSearchInput, AdminSelect, AdminToolbar } from "@/components/admin/AdminList";
 import { ConfirmModal } from "@/components/admin/ConfirmModal";
+import { BaseModal } from "@/components/common/BaseModal";
 import { Button } from "@/components/common/Button";
 import { useToast } from "@/components/common/Toast";
 import { createBrowserClient } from "@/lib/supabase/client";
@@ -168,6 +169,43 @@ export function ReportSendCard({
     void load();
   };
 
+  // ── 시험 발송: 고른 학생의 리포트를 원장이 입력한 번호 하나로 (발송 기록·건수에 넣지 않음) ──
+  const [testOpen, setTestOpen] = useState(false);
+  const [testKey, setTestKey] = useState("");
+  const [testPhone, setTestPhone] = useState("");
+  const [testBusy, setTestBusy] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const testPhoneOk = /^01[0-9]{8,9}$/.test(testPhone.replace(/\D/g, ""));
+
+  const openTest = () => {
+    setTestKey((k) => (rows.some((r) => r.key === k) ? k : rows[0]?.key ?? ""));
+    setTestResult(null);
+    setTestOpen(true);
+  };
+
+  const sendTest = async () => {
+    setTestBusy(true);
+    setTestResult(null);
+    try {
+      const res = await fetch("/api/notify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "report_test", month, studentKey: testKey, phone: testPhone }),
+      });
+      const r = (await res.json().catch(() => ({}))) as { success?: boolean; sentVia?: string | null; error?: string };
+      setTestResult(
+        r.success
+          ? { ok: true, text: `${r.sentVia === "sms" ? "문자(LMS)" : "알림톡"}로 보냈습니다. 받은 메시지의 링크가 열리는지 확인해 주세요.` }
+          : { ok: false, text: r.error || "보내지 못했습니다." }
+      );
+    } catch (e) {
+      logger.exception(e, "리포트 시험 발송 요청 실패");
+      setTestResult({ ok: false, text: "요청을 보내지 못했습니다." });
+    } finally {
+      setTestBusy(false);
+    }
+  };
+
   const audienceLabel = (a: ReportAudience) => (a === "guardian" ? "보호자" : "학생");
 
   const renderCell = (rowName: string, r: ReportRecipient, st: CellState) => {
@@ -248,9 +286,14 @@ export function ReportSendCard({
             {counts.skip > 0 && ` · 번호 없음 ${counts.skip}건`}
           </p>
         </div>
-        <Button size="sm" onClick={() => setConfirmOpen(true)} disabled={sending || toSend === 0 || !records}>
-          {sending ? "보내는 중…" : `전체 미발송 ${toSend}건 보내기`}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="ghost" onClick={openTest} disabled={sending || rows.length === 0}>
+            시험 발송
+          </Button>
+          <Button size="sm" onClick={() => setConfirmOpen(true)} disabled={sending || toSend === 0 || !records}>
+            {sending ? "보내는 중…" : `전체 미발송 ${toSend}건 보내기`}
+          </Button>
+        </div>
       </div>
 
       <AdminToolbar>
@@ -314,6 +357,69 @@ export function ReportSendCard({
           </table>
         </div>
       )}
+
+      <BaseModal isOpen={testOpen} onClose={() => !testBusy && setTestOpen(false)} maxWidth="md" ariaLabel="시험 발송">
+        <div className="bg-white p-5">
+          <h3 className="text-subhead font-bold text-ink">시험 발송</h3>
+          <p className="mt-1 text-caption text-muted">
+            고른 학생의 {monthOnly(month)} 리포트를 입력한 번호 한 곳으로만 보냅니다. 발송 기록과 건수에는 들어가지 않고,
+            링크는 7일 뒤 닫힙니다.
+          </p>
+          <label htmlFor="test-student" className="mt-4 block text-caption text-muted">
+            리포트 학생
+          </label>
+          <select
+            id="test-student"
+            value={testKey}
+            onChange={(e) => setTestKey(e.target.value)}
+            className="input-admin mt-1 w-full"
+            disabled={testBusy}
+          >
+            {rows.map((r) => (
+              <option key={r.key} value={r.key}>
+                {r.name}
+                {r.key.includes("#") ? ` (좌석 ${r.seat})` : ""}
+              </option>
+            ))}
+          </select>
+          <label htmlFor="test-phone" className="mt-3 block text-caption text-muted">
+            받을 번호 (원장님 휴대폰)
+          </label>
+          <input
+            id="test-phone"
+            type="tel"
+            inputMode="numeric"
+            autoComplete="off"
+            value={testPhone}
+            onChange={(e) => setTestPhone(e.target.value)}
+            placeholder="010-0000-0000"
+            className="input-admin mt-1 w-full"
+            disabled={testBusy}
+          />
+          {testPhone && !testPhoneOk && (
+            <p className="mt-1 text-caption text-[var(--color-status-error)]">010으로 시작하는 휴대폰 번호를 입력해 주세요.</p>
+          )}
+          {testResult && (
+            <p
+              className={`mt-3 border px-3 py-2 text-body ${
+                testResult.ok
+                  ? "border-[var(--color-status-success-border)] bg-[var(--color-status-success-bg)] text-ink"
+                  : "border-[var(--color-status-error-border)] bg-[var(--color-status-error-bg)] text-ink"
+              }`}
+            >
+              {testResult.text}
+            </p>
+          )}
+          <div className="mt-4 flex justify-end gap-2">
+            <Button size="sm" variant="ghost" onClick={() => setTestOpen(false)} disabled={testBusy}>
+              닫기
+            </Button>
+            <Button size="sm" onClick={sendTest} disabled={testBusy || !testKey || !testPhoneOk}>
+              {testBusy ? "보내는 중…" : "1건 보내기"}
+            </Button>
+          </div>
+        </div>
+      </BaseModal>
 
       <ConfirmModal
         isOpen={confirmOpen}

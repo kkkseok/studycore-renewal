@@ -30,6 +30,24 @@ export const GA_INTERNAL_FLAG_KEY = "sc_ga_internal";
 
 export const GA_DISABLE_KEY = `ga-disable-${GA_MEASUREMENT_ID}`;
 
+/**
+ * GA4·Meta 픽셀·CAPI를 보내지 않는 경로.
+ * - /admin: 스태프 화면
+ * - /report/[token]: 주소에 개인 링크 토큰이 있다(로그인 없이 미성년자 출결을 여는 열쇠) — 외부로 주소를 보내면 안 된다
+ * - /my/report: 학생 본인 리포트(개인 학습 기록 화면)
+ * (2026-12-01 개인정보 점검에서 발견: 처음엔 /admin만 빠져 있어 리포트 링크 주소가 Google·Meta로 갔다)
+ */
+export function isUntrackedPath(pathname: string | null | undefined): boolean {
+  if (!pathname) return false;
+  return (
+    pathname === "/admin" ||
+    pathname.startsWith("/admin/") ||
+    pathname.startsWith("/report/") ||
+    pathname === "/my/report" ||
+    pathname.startsWith("/my/report/")
+  );
+}
+
 /** 스태프 로그인 이력이 있는 브라우저인지 */
 export function isInternalBrowser(): boolean {
   try {

@@ -3,6 +3,7 @@ import {
   extractFbpFbcFromCookieHeader,
   sendMetaPageViewEvent,
 } from "@/lib/meta/capi";
+import { isUntrackedPath } from "@/lib/analytics";
 
 /**
  * Meta CAPI PageView 수집 API (서버사이드)
@@ -57,6 +58,12 @@ export async function POST(request: NextRequest) {
       : isHttpUrl(request.headers.get("referer"))
         ? request.headers.get("referer")!
         : `${request.headers.get("origin") ?? fallbackBase}/`;
+
+    // 어드민·리포트 주소는 Meta로 보내지 않는다(리포트 링크 주소에 개인 토큰이 있음).
+    // 브라우저 픽셀이 이미 막지만, 예전 탭·다른 경로로 들어와도 서버에서 한 번 더 막는다
+    if (isUntrackedPath(new URL(eventSourceUrl).pathname)) {
+      return new Response(null, { status: 204 });
+    }
 
     await sendMetaPageViewEvent({
       eventId,

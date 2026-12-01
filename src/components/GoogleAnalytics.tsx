@@ -8,13 +8,13 @@ import {
   GA_INTERNAL_FLAG_KEY,
   GA_MEASUREMENT_ID,
   isInternalBrowser,
+  isUntrackedPath,
   setAnalyticsDisabled,
   setAnalyticsUser,
   trackLinkClick,
 } from "@/lib/analytics";
 import { useUserStore } from "@/stores/useUserStore";
 
-const isAdminPath = (pathname: string | null) => pathname?.startsWith("/admin") ?? false;
 
 /**
  * GA4 (gtag.js 직접 설치, GTM 미사용)
@@ -30,7 +30,8 @@ const isAdminPath = (pathname: string | null) => pathname?.startsWith("/admin") 
  */
 export function GoogleAnalytics() {
   const pathname = usePathname();
-  const isAdmin = isAdminPath(pathname);
+  // 어드민·리포트 화면(lib/analytics isUntrackedPath)은 스크립트를 싣지 않거나 전송을 끈다
+  const isAdmin = isUntrackedPath(pathname);
   const role = useUserStore((s) => s.role);
   const isAuthLoading = useUserStore((s) => s.isLoading);
 

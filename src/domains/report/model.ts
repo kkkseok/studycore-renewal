@@ -195,7 +195,8 @@ export interface ReportSendRecord {
 
 /** 서버가 만들어 Edge Function(notify-report)에 넘기는 발송 한 건 */
 export interface ReportSendJob {
-  sendId: string;
+  /** report_sends 줄. 시험 발송은 없음(발송 기록·중복 방지에 넣지 않는다) */
+  sendId?: string;
   to: string;
   recipientName: string;
   audience: ReportAudience;

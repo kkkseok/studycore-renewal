@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import Script from "next/script";
 import { useEffect } from "react";
+import { isUntrackedPath } from "@/lib/analytics";
 
 declare global {
   interface Window {
@@ -61,14 +62,17 @@ function trackPageView(retry = 0) {
 
 export function MetaPixel() {
   const pathname = usePathname();
+  // 어드민·리포트 화면은 보내지 않는다(리포트 링크 주소에 개인 토큰이 있음 — lib/analytics isUntrackedPath)
+  const untracked = isUntrackedPath(pathname);
 
   useEffect(() => {
-    if (!PIXEL_ID) return;
+    if (!PIXEL_ID || untracked) return;
     // init 스크립트는 fbq('init')만 수행 → 첫 진입·라우트 변경 모두 여기서 PageView 1건 발사
     trackPageView();
-  }, [pathname]);
+  }, [pathname, untracked]);
 
-  if (!PIXEL_ID) return null;
+  // 첫 진입이 제외 경로면 픽셀 스크립트 자체를 싣지 않는다(자동 이벤트도 주소를 보낼 수 있음)
+  if (!PIXEL_ID || untracked) return null;
 
   const initScript = `!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','${PIXEL_ID}');`;
 
