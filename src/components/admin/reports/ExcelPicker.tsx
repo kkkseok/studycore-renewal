@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type DragEvent } from "react";
 import { Upload } from "lucide-react";
 import type { Row } from "@/domains/report/model";
 
@@ -30,9 +30,15 @@ export function ExcelPicker({
   const inputRef = useRef<HTMLInputElement>(null);
   const [fileName, setFileName] = useState("");
   const [reading, setReading] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  const blocked = disabled || reading;
 
   const handle = async (file: File | undefined) => {
     if (!file) return;
+    if (!/\.xlsx?$/i.test(file.name)) {
+      onError("엑셀 파일(.xlsx, .xls)만 올릴 수 있습니다.");
+      return;
+    }
     setFileName(file.name);
     setReading(true);
     try {
@@ -46,25 +52,53 @@ export function ExcelPicker({
     }
   };
 
+  // 끌어다 놓기: 영역 전체가 놓는 곳. 안쪽 요소로 옮겨 갈 때 생기는 dragleave는 무시한다
+  const onDragOver = (e: DragEvent<HTMLLabelElement>) => {
+    e.preventDefault(); // 기본 동작(브라우저가 파일을 여는 것) 막기
+    e.dataTransfer.dropEffect = blocked ? "none" : "copy";
+    if (!blocked) setDragOver(true);
+  };
+  const onDragLeave = (e: DragEvent<HTMLLabelElement>) => {
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+    setDragOver(false);
+  };
+  const onDrop = (e: DragEvent<HTMLLabelElement>) => {
+    e.preventDefault();
+    setDragOver(false);
+    if (blocked) return;
+    const files = e.dataTransfer.files;
+    if (files.length > 1) {
+      onError("파일은 한 번에 하나만 올릴 수 있습니다.");
+      return;
+    }
+    void handle(files[0]);
+  };
+
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div>
       <label
-        className={`inline-flex items-center gap-2 border border-rule bg-white px-3 py-2 text-body text-ink transition-colors duration-200 ${
-          disabled || reading ? "opacity-50" : "cursor-pointer hover:bg-stone"
-        }`}
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
+        className={`flex flex-col items-center justify-center gap-1 border border-dashed px-4 py-5 text-center transition-colors duration-200 has-[:focus-visible]:border-navy ${
+          dragOver ? "border-navy bg-stone" : "border-rule bg-white"
+        } ${blocked ? "opacity-50" : "cursor-pointer hover:bg-stone"}`}
       >
-        <Upload className="h-4 w-4" aria-hidden />
-        {reading ? "읽는 중…" : label}
+        <Upload className="h-5 w-5 text-muted" aria-hidden />
+        <span className="text-body font-medium text-ink">
+          {reading ? "읽는 중…" : dragOver ? "여기에 놓으세요" : label}
+        </span>
+        <span className="text-caption text-muted">파일을 끌어다 놓거나 눌러서 선택 · .xlsx, .xls</span>
         <input
           ref={inputRef}
           type="file"
           accept=".xlsx,.xls"
-          className="hidden"
-          disabled={disabled || reading}
+          className="sr-only"
+          disabled={blocked}
           onChange={(e) => handle(e.target.files?.[0])}
         />
       </label>
-      {fileName && <span className="text-caption text-muted">{fileName}</span>}
+      {fileName && <p className="mt-1 truncate text-caption text-muted">{fileName}</p>}
     </div>
   );
 }
