@@ -6,7 +6,7 @@ import { useToast } from "@/components/common/Toast";
 import { createBrowserClient } from "@/lib/supabase/client";
 import { buildRosterFromRows, type RosterBuildResult } from "@/domains/report/calc/roster";
 import { applyRosterUpload } from "@/domains/report/service";
-import type { ReportCorrection, ReportDataset, Row } from "@/domains/report/model";
+import type { ReportDataset, Row } from "@/domains/report/model";
 import { ExcelPicker, PreviewStat } from "./ExcelPicker";
 
 type Built = Extract<RosterBuildResult, { ok: true }>;
@@ -14,11 +14,10 @@ type Built = Extract<RosterBuildResult, { ok: true }>;
 /** 학생 명부 업로드 → 미리보기 → 반영 (연락처·학교·학년·상태) */
 export function RosterUploadCard({
   dataset,
-  corrections,
   onSaved,
 }: {
+  /** 미리보기(이름 일치 수)용. 저장은 DB에서 다시 읽은 데이터에 적용한다 */
   dataset: ReportDataset;
-  corrections: Record<string, ReportCorrection>;
   onSaved: () => void;
 }) {
   const { toast } = useToast();
@@ -46,7 +45,7 @@ export function RosterUploadCard({
   const save = async () => {
     if (!built) return;
     setSaving(true);
-    const result = await applyRosterUpload(createBrowserClient(), dataset, corrections, built.roster);
+    const result = await applyRosterUpload(createBrowserClient(), built.roster);
     setSaving(false);
     if (!result.success) {
       toast(result.error, "error");

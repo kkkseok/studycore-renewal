@@ -147,8 +147,6 @@ export function CheckoutFlagList({
         <CorrectionModal
           flag={editing}
           existing={corrections[`${editing.key}|${editing.date}`] ?? null}
-          dataset={dataset}
-          corrections={corrections}
           onClose={() => setEditing(null)}
           onChanged={onCorrectionChanged}
         />

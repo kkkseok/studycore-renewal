@@ -45,17 +45,18 @@ async function audit(
 }
 
 /**
- * 출결 엑셀 반영: 현재 데이터 + 새 월 병합 → 반 평균 재계산 → 저장.
- * current는 바꾸지 않는다(복사본에 병합).
+ * 출결 엑셀 반영: 저장된 데이터 + 새 월 병합 → 반 평균 재계산 → 저장.
+ * 병합 기준은 화면이 들고 있던 데이터가 아니라 저장 직전에 DB에서 다시 읽은 데이터다.
+ * 화면 데이터로 병합하면, 다른 카드가 방금 저장한 내용을 지운다(2026-12-01: 출결 저장 4초 뒤
+ * 명부를 반영해 11월 출결이 사라짐). 병행 중인 대시보드에서 바꾼 내용도 같은 이유로 지켜진다.
  */
 export async function applyAttendanceUpload(
   supabase: SupabaseClient,
-  current: ReportDataset,
-  corrections: Record<string, ReportCorrection>,
   incoming: ReportDataset
 ): Promise<ReportActionResult> {
   try {
-    const merged = mergeDatasets(structuredClone(current), structuredClone(incoming));
+    const { dataset: current, corrections } = await loadReportDataset(supabase);
+    const merged = mergeDatasets(current, structuredClone(incoming));
     merged.classAverages = computeClassAverages(merged, correctionGetter(corrections));
     await reportRepo.saveReportDataset(supabase, merged);
     void audit(supabase, AUDIT_ACTIONS.REPORT_ATTENDANCE_UPLOAD, {
@@ -71,15 +72,15 @@ export async function applyAttendanceUpload(
 /**
  * 명부 엑셀 반영: 연락처·프로필 갱신 → 데모 번호 보충(대시보드 로그인 호환) → 반 평균 재계산 → 저장.
  * 대시보드는 명부 반영 때 반 평균을 다시 계산하지 않았다 — 여기서는 저장 데이터와 맞도록 다시 계산한다.
+ * 출결 반영과 같은 이유로 저장 직전에 DB에서 다시 읽은 데이터에 적용한다.
  */
 export async function applyRosterUpload(
   supabase: SupabaseClient,
-  current: ReportDataset,
-  corrections: Record<string, ReportCorrection>,
   roster: RosterRecord[]
 ): Promise<ReportActionResult> {
   try {
-    const { dataset, report } = applyRosterToDataset(structuredClone(current), roster);
+    const { dataset: current, corrections } = await loadReportDataset(supabase);
+    const { dataset, report } = applyRosterToDataset(current, roster);
     assignPhones(dataset.students);
     dataset.classAverages = computeClassAverages(dataset, correctionGetter(corrections));
     await reportRepo.saveReportDataset(supabase, dataset);
@@ -94,14 +95,18 @@ export async function applyRosterUpload(
   }
 }
 
+/** 저장된 데이터·보정으로 반 평균을 다시 계산해 저장 (화면이 들고 있던 데이터는 쓰지 않는다) */
+async function recomputeClassAverages(supabase: SupabaseClient): Promise<void> {
+  const { dataset, corrections } = await loadReportDataset(supabase);
+  await reportRepo.updateClassAverages(supabase, computeClassAverages(dataset, correctionGetter(corrections)));
+}
+
 /**
  * 자동퇴장 보정 저장. 붙여 넣은 기록을 여기서 다시 계산해 화면 계산과 저장값이 어긋나지 않게 한다.
  * 저장 후 반 평균도 다시 계산해 둔다.
  */
 export async function saveCorrection(
   supabase: SupabaseClient,
-  dataset: ReportDataset,
-  corrections: Record<string, ReportCorrection>,
   studentKey: string,
   date: string,
   text: string
@@ -119,8 +124,7 @@ export async function saveCorrection(
   };
   try {
     await reportRepo.upsertCorrection(supabase, studentKey, date, payload);
-    const next = { ...corrections, [`${studentKey}|${date}`]: payload };
-    await reportRepo.updateClassAverages(supabase, computeClassAverages(dataset, correctionGetter(next)));
+    await recomputeClassAverages(supabase);
     void audit(supabase, AUDIT_ACTIONS.REPORT_CORRECTION_SAVE, { date, netSec: payload.netSec });
     return { success: true, correction: payload };
   } catch (e) {
@@ -130,16 +134,12 @@ export async function saveCorrection(
 
 export async function removeCorrection(
   supabase: SupabaseClient,
-  dataset: ReportDataset,
-  corrections: Record<string, ReportCorrection>,
   studentKey: string,
   date: string
 ): Promise<ReportActionResult> {
   try {
     await reportRepo.deleteCorrection(supabase, studentKey, date);
-    const next = { ...corrections };
-    delete next[`${studentKey}|${date}`];
-    await reportRepo.updateClassAverages(supabase, computeClassAverages(dataset, correctionGetter(next)));
+    await recomputeClassAverages(supabase);
     void audit(supabase, AUDIT_ACTIONS.REPORT_CORRECTION_DELETE, { date });
     return { success: true };
   } catch (e) {

@@ -11,7 +11,7 @@ import {
   saveCorrection,
   type CheckoutFlag,
 } from "@/domains/report/service";
-import type { ReportCorrection, ReportDataset } from "@/domains/report/model";
+import type { ReportCorrection } from "@/domains/report/model";
 
 const DOW = ["일", "월", "화", "수", "목", "금", "토"];
 export function dateLabel(d: string): string {
@@ -35,15 +35,11 @@ function toText(c: ReportCorrection | null): string {
 export function CorrectionModal({
   flag,
   existing,
-  dataset,
-  corrections,
   onClose,
   onChanged,
 }: {
   flag: CheckoutFlag;
   existing: ReportCorrection | null;
-  dataset: ReportDataset;
-  corrections: Record<string, ReportCorrection>;
   onClose: () => void;
   onChanged: (key: string, date: string, correction: ReportCorrection | null) => void;
 }) {
@@ -56,7 +52,7 @@ export function CorrectionModal({
 
   const save = async () => {
     setBusy(true);
-    const r = await saveCorrection(createBrowserClient(), dataset, corrections, flag.key, flag.date, text);
+    const r = await saveCorrection(createBrowserClient(), flag.key, flag.date, text);
     setBusy(false);
     if (!r.success) {
       toast(r.error, "error");
@@ -69,7 +65,7 @@ export function CorrectionModal({
 
   const remove = async () => {
     setBusy(true);
-    const r = await removeCorrection(createBrowserClient(), dataset, corrections, flag.key, flag.date);
+    const r = await removeCorrection(createBrowserClient(), flag.key, flag.date);
     setBusy(false);
     if (!r.success) {
       toast(r.error, "error");

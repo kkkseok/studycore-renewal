@@ -75,8 +75,8 @@ export default function AdminReportsPage() {
       </p>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <AttendanceUploadCard dataset={dataset} corrections={corrections} onSaved={() => void load()} />
-        <RosterUploadCard dataset={dataset} corrections={corrections} onSaved={() => void load()} />
+        <AttendanceUploadCard dataset={dataset} onSaved={() => void load()} />
+        <RosterUploadCard dataset={dataset} onSaved={() => void load()} />
       </div>
 
       <CheckoutFlagList

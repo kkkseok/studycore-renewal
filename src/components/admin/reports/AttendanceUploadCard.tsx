@@ -7,7 +7,7 @@ import { useToast } from "@/components/common/Toast";
 import { createBrowserClient } from "@/lib/supabase/client";
 import { buildFromRows } from "@/domains/report/calc/ingest";
 import { applyAttendanceUpload } from "@/domains/report/service";
-import type { BuildResult, ReportCorrection, ReportDataset, Row } from "@/domains/report/model";
+import type { BuildResult, ReportDataset, Row } from "@/domains/report/model";
 import { ExcelPicker, PreviewStat, ymLabel } from "./ExcelPicker";
 
 type Built = Extract<BuildResult, { ok: true }>;
@@ -15,11 +15,10 @@ type Built = Extract<BuildResult, { ok: true }>;
 /** 출결 엑셀 업로드 → 미리보기 → 반영 (대시보드 "출결 엑셀 업로드"와 같은 흐름) */
 export function AttendanceUploadCard({
   dataset,
-  corrections,
   onSaved,
 }: {
+  /** 미리보기(새 월/다시 반영 구분)용. 저장은 DB에서 다시 읽은 데이터에 병합한다 */
   dataset: ReportDataset;
-  corrections: Record<string, ReportCorrection>;
   onSaved: () => void;
 }) {
   const { toast } = useToast();
@@ -47,7 +46,7 @@ export function AttendanceUploadCard({
     if (!built) return;
     setConfirmOpen(false);
     setSaving(true);
-    const result = await applyAttendanceUpload(createBrowserClient(), dataset, corrections, built.dataset);
+    const result = await applyAttendanceUpload(createBrowserClient(), built.dataset);
     setSaving(false);
     if (!result.success) {
       toast(result.error, "error");
