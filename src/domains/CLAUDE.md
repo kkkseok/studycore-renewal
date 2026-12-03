@@ -33,7 +33,7 @@ service.ts    → 비즈니스 로직
 | guide | GuideSection | onboarding/manual |
 | notification | Notification | 알림 이력 |
 | settings | SiteSettings | 사이트 설정 |
-| popup | Popup | 프로모션 팝업 (notice_id 연결 시 공지 첨부파일 표시) |
+| popup | Popup | 프로모션 팝업 (notice_id 연결 시 공지 첨부파일 표시). 누구에게나 보이므로 연결 공지는 발행된 전체 공개만(`linkedNoticeError`), 공지가 회원 공개·발행 취소·삭제되면 notice 서비스가 `deactivatePopupsForNotices`로 끈다 |
 | program | Program, ProgramAttachment | 프로그램 관리 + 첨부파일 |
 | space | Space | 공간 소개 슬라이더 (어드민 동적 관리) |
 | landing | Landing | 광고 랜딩 HTML 동적 등록 → `/landing/[slug]` Route Handler 서빙. slug=`consultations.source` |

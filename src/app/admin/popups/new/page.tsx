@@ -59,6 +59,8 @@ export default function AdminPopupNewPage() {
         .from("notices")
         .select("id, title, content")
         .eq("is_published", true)
+        // 팝업은 누구에게나 보인다 → 전체 공개 공지만 연결 (서비스에서도 한 번 더 검사)
+        .eq("visibility", "public")
         .order("created_at", { ascending: false })
         .limit(50);
       setNotices(data || []);
@@ -148,6 +150,9 @@ export default function AdminPopupNewPage() {
               </option>
             ))}
           </select>
+          <p className="mt-2 text-caption text-muted">
+            전체 공개로 발행된 공지만 고를 수 있습니다. 팝업은 로그인하지 않은 방문자에게도 보입니다.
+          </p>
           <p className="mt-2 text-caption text-muted">
             공지사항을 선택하면 팝업 클릭 시 해당 공지로 이동합니다.
           </p>

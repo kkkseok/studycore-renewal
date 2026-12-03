@@ -18,6 +18,7 @@ import {
   type NoticeVisibilityType,
 } from "./model";
 import * as noticeRepo from "./repository";
+import { deactivatePopupsForNotices } from "@/domains/popup/service";
 import { logNoticeCreate, logNoticeDelete } from "@/lib/audit";
 
 /**
@@ -164,14 +165,21 @@ export async function updateNotice(
       };
     }
 
-    // 2. 공지사항 수정
+    // 2. 팝업은 누구에게나 보인다 → 회원 공개로 바꾸거나 발행을 취소하면 연결 팝업을 먼저 끈다
+    const popupsDeactivated =
+      validationResult.data.visibility === "members_only" ||
+      validationResult.data.is_published === false
+        ? await deactivatePopupsForNotices(supabase, [noticeId])
+        : 0;
+
+    // 3. 공지사항 수정
     const notice = await noticeRepo.updateNotice(
       supabase,
       noticeId,
       validationResult.data
     );
 
-    return { success: true, notice };
+    return { success: true, notice, popupsDeactivated };
   } catch (error) {
     console.error("공지사항 수정 실패:", error);
     return {
@@ -190,7 +198,7 @@ export async function updateNotice(
 export async function deleteNotice(
   supabase: SupabaseClient,
   noticeId: string
-): Promise<{ success: boolean; error?: string }> {
+): Promise<{ success: boolean; error?: string; popupsDeactivated?: number }> {
   try {
     // 삭제 전 제목 + actor 조회 (audit 로그용)
     const [{ data: existing }, { data: { user } }] = await Promise.all([
@@ -198,13 +206,16 @@ export async function deleteNotice(
       supabase.auth.getUser(),
     ]);
 
+    // 공지를 지우면 팝업의 연결만 끊기고 복사해 둔 문구는 남는다 → 먼저 끈다
+    const popupsDeactivated = await deactivatePopupsForNotices(supabase, [noticeId]);
+
     await noticeRepo.deleteNotice(supabase, noticeId);
 
     if (user && existing?.title) {
       void logNoticeDelete(supabase, user.id, noticeId, existing.title);
     }
 
-    return { success: true };
+    return { success: true, popupsDeactivated };
   } catch (error) {
     console.error("공지사항 삭제 실패:", error);
     return {
@@ -337,10 +348,12 @@ export async function updateNoticesVisibility(
   supabase: SupabaseClient,
   ids: string[],
   visibility: NoticeVisibilityType
-): Promise<{ success: boolean; error?: string }> {
+): Promise<{ success: boolean; error?: string; popupsDeactivated?: number }> {
   try {
+    const popupsDeactivated =
+      visibility === "public" ? 0 : await deactivatePopupsForNotices(supabase, ids);
     await noticeRepo.updateNoticesVisibility(supabase, ids, visibility);
-    return { success: true };
+    return { success: true, popupsDeactivated };
   } catch (error) {
     console.error("공개 범위 일괄 변경 실패:", error);
     return {

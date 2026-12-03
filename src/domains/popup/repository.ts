@@ -89,6 +89,41 @@ export async function updatePopup(
   return data;
 }
 
+/**
+ * 연결하려는 공지의 공개 상태 (없으면 null)
+ */
+export async function getLinkedNoticeState(
+  supabase: SupabaseClient,
+  noticeId: string
+): Promise<{ visibility: string; is_published: boolean } | null> {
+  const { data, error } = await supabase
+    .from("notices")
+    .select("visibility, is_published")
+    .eq("id", noticeId)
+    .maybeSingle();
+
+  if (error) throw new Error(`연결 공지 조회 실패: ${error.message}`);
+  return data;
+}
+
+/**
+ * 공지에 연결된 활성 팝업을 끈다. 끈 개수를 돌려준다
+ */
+export async function deactivatePopupsByNotice(
+  supabase: SupabaseClient,
+  noticeIds: string[]
+): Promise<number> {
+  const { data, error } = await supabase
+    .from("popups")
+    .update({ is_active: false, updated_at: new Date().toISOString() })
+    .in("notice_id", noticeIds)
+    .eq("is_active", true)
+    .select("id");
+
+  if (error) throw new Error(`연결 팝업 비활성화 실패: ${error.message}`);
+  return (data ?? []).length;
+}
+
 export async function deletePopup(
   supabase: SupabaseClient,
   id: string

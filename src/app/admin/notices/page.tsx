@@ -39,7 +39,7 @@ import { useToast } from "@/components/common/Toast";
 import { Badge } from "@/components/common";
 import { NOTICE_CATEGORY_LABELS, NOTICE_VISIBILITY_LABELS } from "@/domains/notice/model";
 import type { NoticeWithAuthor, NoticeCategory, NoticeVisibilityType } from "@/domains/notice/model";
-import { updateNoticeOrders, updateNoticesVisibility } from "@/domains/notice/service";
+import { deleteNotice, updateNoticeOrders, updateNoticesVisibility } from "@/domains/notice/service";
 
 /* ── 드래그 가능한 테이블 행 ── */
 function SortableNoticeRow({
@@ -225,18 +225,18 @@ export default function AdminNoticesPage() {
 
     setIsDeleting(true);
     try {
-      const { error } = await supabase
-        .from("notices")
-        .delete()
-        .eq("id", deleteId);
+      // 서비스 경유: 연결된 팝업을 먼저 끄고(복사된 문구가 남지 않게) 감사 로그를 남긴다
+      const result = await deleteNotice(supabase, deleteId);
 
-      if (error) throw error;
+      if (!result.success) throw new Error(result.error);
 
       setNotices(notices.filter((n) => n.id !== deleteId));
       toast({
         variant: "success",
         title: "삭제 완료",
-        description: "공지사항이 삭제되었습니다.",
+        description: result.popupsDeactivated
+          ? `공지사항이 삭제되었습니다. 연결된 팝업 ${result.popupsDeactivated}개를 껐습니다.`
+          : "공지사항이 삭제되었습니다.",
       });
     } catch (error) {
       console.error("공지 삭제 실패:", error);
@@ -314,7 +314,9 @@ export default function AdminNoticesPage() {
     if (result.success) {
       toast({
         variant: "success",
-        description: `${ids.length}개 공지의 공개 범위를 변경했습니다.`,
+        description: result.popupsDeactivated
+          ? `${ids.length}개 공지의 공개 범위를 변경했습니다. 연결된 팝업 ${result.popupsDeactivated}개를 껐습니다.`
+          : `${ids.length}개 공지의 공개 범위를 변경했습니다.`,
       });
       setSelectedIds(new Set());
     } else {

@@ -43,31 +43,35 @@ export function PopupModal() {
     async function loadPopup() {
       const supabase = createBrowserClient();
       const popups = await getActivePopups(supabase);
-      const visible = popups.find((p) => !isDismissedToday(p.id));
-      if (!visible) return;
+      for (const visible of popups) {
+        if (isDismissedToday(visible.id)) continue;
 
-      // 공지 연결 시 원본 HTML + 첨부파일을 먼저 다 불러온 뒤 연다.
-      // 열린 뒤에 본문이 바뀌면 팝업 크기가 커지며 내용이 밀린다(CLS).
-      if (visible.notice_id) {
-        const [atts, { data: notice }] = await Promise.all([
-          getNoticeAttachments(supabase, visible.notice_id),
-          supabase
-            .from("notices")
-            .select("content")
-            .eq("id", visible.notice_id)
-            .single(),
-        ]);
-        setAttachments(atts);
-        if (notice?.content) {
-          setNoticeHtml(notice.content);
+        // 공지 연결 시 원본 HTML + 첨부파일을 먼저 다 불러온 뒤 연다.
+        // 열린 뒤에 본문이 바뀌면 팝업 크기가 커지며 내용이 밀린다(CLS).
+        if (visible.notice_id) {
+          const [atts, { data: notice }] = await Promise.all([
+            getNoticeAttachments(supabase, visible.notice_id),
+            supabase
+              .from("notices")
+              .select("content")
+              .eq("id", visible.notice_id)
+              .maybeSingle(),
+          ]);
+          // 이 방문자가 읽을 수 없는 공지(회원 공개·발행 취소)면 팝업에 복사해 둔 문구로 대신 띄우지 않는다
+          if (!notice) continue;
+          setAttachments(atts);
+          if (notice.content) {
+            setNoticeHtml(notice.content);
+          }
         }
-      }
 
-      setPopup(visible);
-      if (window.matchMedia(MOBILE_QUERY).matches) {
-        setShowBanner(true);
-      } else {
-        setIsOpen(true);
+        setPopup(visible);
+        if (window.matchMedia(MOBILE_QUERY).matches) {
+          setShowBanner(true);
+        } else {
+          setIsOpen(true);
+        }
+        return;
       }
     }
     loadPopup();

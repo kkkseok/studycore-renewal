@@ -22,6 +22,7 @@ import {
   getNoticeAttachments,
   addNoticeAttachment,
   deleteNoticeAttachment,
+  updateNotice,
 } from "@/domains/notice/service";
 
 type UpdateNoticeInput = z.infer<typeof updateNoticeSchema>;
@@ -95,21 +96,14 @@ export default function AdminNoticeEditPage() {
 
   const onSubmit = async (data: UpdateNoticeInput, publish?: boolean) => {
     try {
-      const updateData: Record<string, unknown> = {
+      // 서비스 경유: 회원 공개로 바꾸거나 발행을 취소하면 연결된 팝업도 함께 끈다
+      const result = await updateNotice(supabase, noticeId, {
         ...data,
         is_pinned: isPinned,
-      };
+        ...(publish !== undefined && { is_published: publish }),
+      });
 
-      if (publish !== undefined) {
-        updateData.is_published = publish;
-      }
-
-      const { error } = await supabase
-        .from("notices")
-        .update(updateData)
-        .eq("id", noticeId);
-
-      if (error) throw error;
+      if (!result.success) throw new Error(result.error);
 
       // 새 첨부파일 연결
       for (const att of newAttachments) {
@@ -125,7 +119,9 @@ export default function AdminNoticeEditPage() {
       toast({
         variant: "success",
         title: "저장 완료",
-        description: "공지사항이 수정되었습니다.",
+        description: result.popupsDeactivated
+          ? `공지사항이 수정되었습니다. 연결된 팝업 ${result.popupsDeactivated}개를 껐습니다.`
+          : "공지사항이 수정되었습니다.",
       });
 
       router.push("/admin/notices");

@@ -61,6 +61,9 @@ export default function AdminNoticeNewPage() {
   });
 
   const contentValue = watch("content");
+  // 팝업은 로그인하지 않은 방문자에게도 보인다 → 전체 공개 공지만 팝업으로 등록
+  const canPopup = watch("visibility") === "public";
+  const willPopup = registerAsPopup && canPopup;
 
   const onSubmit = async (data: CreateNoticeInput, publish: boolean = true) => {
     if (!user) return;
@@ -120,7 +123,7 @@ export default function AdminNoticeNewPage() {
       }
 
       // 팝업 등록
-      if (registerAsPopup && publish && result.notice) {
+      if (registerAsPopup && data.visibility === "public" && publish && result.notice) {
         const imageAtt = attachments.find((a) => a.type.startsWith("image/"));
 
         const popupResult = await createPopup(supabase, {
@@ -387,7 +390,7 @@ export default function AdminNoticeNewPage() {
             <div className="flex items-center gap-3">
               <Layers className="h-5 w-5 text-teal" />
               <h3 className="font-medium text-ink">팝업 등록</h3>
-              {registerAsPopup && (
+              {willPopup && (
                 <span className="text-caption bg-teal/10 text-teal px-1.5 py-0.5">활성</span>
               )}
             </div>
@@ -398,15 +401,22 @@ export default function AdminNoticeNewPage() {
               <label className="flex items-center gap-2">
                 <input
                   type="checkbox"
-                  checked={registerAsPopup}
+                  checked={willPopup}
+                  disabled={!canPopup}
                   onChange={(e) => setRegisterAsPopup(e.target.checked)}
-                  className="h-4 w-4 border-rule cursor-pointer"
+                  className="h-4 w-4 border-rule cursor-pointer disabled:cursor-not-allowed"
                 />
-                <span className="text-body text-ink">
+                <span className={`text-body ${canPopup ? "text-ink" : "text-muted"}`}>
                   발행 시 홈페이지 팝업으로 함께 등록
                 </span>
               </label>
-              {registerAsPopup && (
+              {!canPopup && (
+                <p className="text-caption text-muted">
+                  회원 공개 공지는 팝업으로 등록할 수 없습니다. 팝업은 로그인하지 않은 방문자에게도
+                  보입니다. 공개 범위를 전체 공개로 바꾸거나, 팝업 메뉴에서 문구를 직접 작성해 주세요.
+                </p>
+              )}
+              {willPopup && (
                 <div className="ml-6 space-y-3">
                   <div className="grid grid-cols-2 gap-4">
                     <div>

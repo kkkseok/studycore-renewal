@@ -64,6 +64,7 @@
 
 ### 공지 작성 (/admin/notices/new)
 - 팝업 등록 / 알림톡 발송: ChevronDown 접기/펼치기 섹션 (활성 시 배지 표시)
+- 팝업은 로그인하지 않은 방문자에게도 보인다 → 전체 공개로 발행된 공지만 팝업에 연결한다(작성 화면은 전체 공개일 때만 체크 가능, `popup/service`가 저장 때 다시 검사). 공지를 회원 공개로 바꾸거나 발행 취소·삭제하면 연결 팝업이 꺼진다 — 공지 수정·삭제는 `notice/service`(`updateNotice`·`deleteNotice`·`updateNoticesVisibility`)를 거쳐야 이 처리가 돈다
 
 ### 상담 (/admin/consultations)
 - 탭: 할 일(종료 전이면서 다음 조치일이 오늘 이전이거나 없는 건 — 조치일을 넣거나 종료해야 빠진다) · 진행 중 · 종료 · 전체. 행을 누르면 오른쪽 상세 패널(`src/components/admin/consultations/`). 경과일은 마지막 실제 연락(`last_contact_at`, 없으면 문의일) 기준, 7일 이상 강조

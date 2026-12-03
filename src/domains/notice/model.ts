@@ -126,6 +126,8 @@ export interface NoticeServiceResult {
   success: boolean;
   notice?: Notice | NoticeWithAuthor;
   error?: string;
+  /** 이 변경으로 꺼진 연결 팝업 수 (회원 공개 전환·발행 취소) */
+  popupsDeactivated?: number;
 }
 
 export interface NoticeListResult {
