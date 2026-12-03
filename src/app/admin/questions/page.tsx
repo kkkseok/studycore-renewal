@@ -4,7 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Pin, Image as ImageIcon } from "lucide-react";
-import { AdminSelect, AdminToolbar, ToolbarCount, listStyles } from "@/components/admin/AdminList";
+import { AdminSelect, AdminToolbar, ToolbarCount, listStyles, pickQuery } from "@/components/admin/AdminList";
 import { QuestionStatusBadge } from "@/components/admin/StatusBadge";
 import { Pagination } from "@/components/common/Pagination";
 import { createBrowserClient } from "@/lib/supabase/client";
@@ -100,7 +100,7 @@ function AdminQuestionsContent() {
               return (
                 <li key={question.id} className="border-b border-rule last:border-b-0">
                   <Link
-                    href={`/admin/questions/${question.id}`}
+                    href={`/admin/questions/${question.id}${pickQuery(searchParams, ["status", "page"])}`}
                     className="flex items-start justify-between gap-4 px-4 py-3 hover:bg-stone transition-colors duration-200 cursor-pointer"
                   >
                     <span className="min-w-0">

@@ -16,7 +16,8 @@ import { DOW, deltaSentence, dowOf, fmtHM, pad2, ymLabel } from "./format";
  *
  * 순서(원장 인터뷰 2026-12-01: 상담 때 가장 먼저 보는 것 = 이번 달 순공부시간 + 지난달 대비):
  * 요약 → 반 비교 → 달력 → 자세히(평일·주말). 확인할 것이 있을 때만 안내를 띄운다.
- * correctionHref: 원장 화면에서만 — 확인 필요 안내에 "보정하러 가기" 링크
+ * correctionHref: 원장 화면에서만 — 확인 필요 안내에 "보정하러 가기" 링크.
+ *   보고 있는 월을 `&month=`로 붙이므로 쿼리(?tab=…)가 이미 있는 주소여야 한다
  */
 export function ReportView({
   data,
@@ -82,7 +83,7 @@ export function ReportView({
         </p>
       ) : (
         <>
-          {current.provisionalDays > 0 && <PendingNotice m={current} correctionHref={correctionHref} />}
+          {current.provisionalDays > 0 && <PendingNotice m={current} correctionHref={correctionHref && `${correctionHref}&month=${month}`} />}
           <SummaryCards m={current} prev={previous} />
           <YearBars data={data} month={month} onPick={setMonth} />
           <ClassCompare name={data.student.name} m={current} ca={data.classAverages[month] ?? null} />

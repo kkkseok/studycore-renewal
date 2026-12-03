@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AdminSearchInput, AdminSelect, AdminToolbar } from "@/components/admin/AdminList";
 import { ConfirmModal } from "@/components/admin/ConfirmModal";
 import { BaseModal } from "@/components/common/BaseModal";
@@ -50,8 +50,8 @@ export function ReportSendCard({
 }: {
   dataset: ReportDataset;
   corrections: Record<string, ReportCorrection>;
-  /** 확인 안 한 퇴실 미체크가 있을 때 "보정하러 가기" */
-  onGoCheckout: () => void;
+  /** 확인 안 한 퇴실 미체크가 있을 때 "보정하러 가기" — 보고 있던 발송 월을 넘긴다 */
+  onGoCheckout: (month: string) => void;
 }) {
   const { toast } = useToast();
   const months = useMemo(() => dataset.months.slice().reverse(), [dataset.months]);
@@ -72,18 +72,28 @@ export function ReportSendCard({
   const [revoking, setRevoking] = useState<{ linkId: string; label: string } | null>(null);
   const [polls, setPolls] = useState(0);
 
+  // 마지막 요청만 반영한다: 느린 이전 달 응답이 늦게 도착해 지금 고른 달의 발송 기록·건수를 덮은 적이 있다
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
     if (!month) return;
+    const seq = ++loadSeq.current;
     try {
-      setRecords(await getReportSendRecords(createBrowserClient(), month));
+      const next = await getReportSendRecords(createBrowserClient(), month);
+      if (seq !== loadSeq.current) return;
+      setRecords(next);
       setLoadError(false);
     } catch (e) {
+      if (seq !== loadSeq.current) return;
       logger.exception(e, "admin/reports 발송 기록 조회 실패");
       setLoadError(true);
     }
   }, [month]);
 
+  // 발송·링크 폐기가 끝난 뒤의 재조회는 시작할 때의 달이 아니라 지금 고른 달을 읽는다
+  // (11월 발송을 기다리는 동안 10월로 바꾸면 11월 기록이 10월 화면을 덮었다)
+  const latestLoad = useRef(load);
   useEffect(() => {
+    latestLoad.current = load;
     setRecords(null); // 월이 바뀌면 이전 월 기록을 지운다
     setPolls(0);
     void load();
@@ -156,7 +166,7 @@ export function ReportSendCard({
     } finally {
       setSending(false);
       setPolls(0);
-      void load();
+      void latestLoad.current();
     }
   };
 
@@ -166,7 +176,7 @@ export function ReportSendCard({
     setRevoking(null);
     if (!r.success) toast(r.error, "error");
     else toast("링크를 폐기했습니다. 그 링크로는 더 이상 열리지 않습니다.", "success");
-    void load();
+    void latestLoad.current();
   };
 
   // ── 시험 발송: 고른 학생의 리포트를 원장이 입력한 번호 하나로 (발송 기록·건수에 넣지 않음) ──
@@ -264,7 +274,7 @@ export function ReportSendCard({
           </p>
           <button
             type="button"
-            onClick={onGoCheckout}
+            onClick={() => onGoCheckout(month)}
             className="text-body font-medium text-navy underline hover:text-teal-dark transition-colors duration-200 cursor-pointer"
           >
             보정하러 가기
@@ -290,7 +300,7 @@ export function ReportSendCard({
           <Button size="sm" variant="ghost" onClick={openTest} disabled={sending || rows.length === 0}>
             시험 발송
           </Button>
-          <Button size="sm" onClick={() => setConfirmOpen(true)} disabled={sending || toSend === 0 || !records}>
+          <Button size="sm" onClick={() => setConfirmOpen(true)} disabled={sending || toSend === 0 || !records || loadError}>
             {sending ? "보내는 중…" : `전체 미발송 ${toSend}건 보내기`}
           </Button>
         </div>

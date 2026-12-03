@@ -6,6 +6,7 @@ import { Button } from "@/components/common/Button";
 import { AttendanceUploadCard } from "@/components/admin/reports/AttendanceUploadCard";
 import { RosterUploadCard } from "@/components/admin/reports/RosterUploadCard";
 import { CheckoutFlagList } from "@/components/admin/reports/CheckoutFlagList";
+import { ymLabel } from "@/components/admin/reports/ExcelPicker";
 import { ReportSendCard } from "@/components/admin/reports/ReportSendCard";
 import { AccountLinkCard } from "@/components/admin/reports/AccountLinkCard";
 import { MonthlyStudentsChart } from "@/components/admin/reports/MonthlyStudentsChart";
@@ -41,6 +42,15 @@ export default function AdminReportsPage() {
   const [corrections, setCorrections] = useState<Record<string, ReportCorrection>>({});
   const [loadError, setLoadError] = useState(false);
   const [unlinkedCount, setUnlinkedCount] = useState<number | null>(null);
+  // 보정 탭이 보는 월. null이면 최근 달. 발송 탭 "보정하러 가기"와 다른 화면 링크(?month=)가 정한다
+  // (각 탭이 월을 따로 들고 있어 10월 발송에서 넘어가면 11월 보정이 열렸다)
+  // 주소(?month=)에도 남겨 새로고침·다시 들어와도 같은 달이 열린다. 전체 월("")은 month=all
+  const [checkoutMonth, setCheckoutMonth] = useState<string | null>(() => {
+    const m = searchParams.get("month");
+    return m === "all" ? "" : m;
+  });
+  // 발송 탭에서 보정으로 넘어온 달 — 보정 탭에 "발송으로 돌아가기"를 보인다
+  const [sendReturnMonth, setSendReturnMonth] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoadError(false);
@@ -58,7 +68,11 @@ export default function AdminReportsPage() {
     void load(); // eslint-disable-line react-hooks/set-state-in-effect -- 첫 진입 조회
   }, [load]);
 
-  const setTab = (t: Tab) => router.replace(`/admin/reports?tab=${t}`, { scroll: false });
+  const setTab = (t: Tab, month: string | null = checkoutMonth) => {
+    const sp = new URLSearchParams({ tab: t });
+    if (month !== null) sp.set("month", month || "all");
+    router.replace(`/admin/reports?${sp.toString()}`, { scroll: false });
+  };
 
   const handleCorrectionChanged = (key: string, date: string, c: ReportCorrection | null) => {
     setCorrections((prev) => {
@@ -97,6 +111,12 @@ export default function AdminReportsPage() {
     return <p className="border border-rule bg-white px-4 py-10 text-center text-body text-muted">불러오는 중…</p>;
   }
 
+  // 주소로 들어온 월이 데이터에 없으면 최근 달 ("" = 전체 월)
+  const shownCheckoutMonth =
+    checkoutMonth !== null && (checkoutMonth === "" || dataset.months.includes(checkoutMonth))
+      ? checkoutMonth
+      : (latestMonth ?? "");
+
   return (
     <div className="space-y-5">
       {dataset.months.length ? (
@@ -120,7 +140,10 @@ export default function AdminReportsPage() {
               id={`tab-${t.key}`}
               aria-selected={active}
               aria-controls={`panel-${t.key}`}
-              onClick={() => setTab(t.key)}
+              onClick={() => {
+                setSendReturnMonth(null);
+                setTab(t.key);
+              }}
               className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-3 text-body font-medium transition-colors duration-200 cursor-pointer sm:px-4 ${
                 active ? "border-navy text-navy" : "border-transparent text-muted hover:text-ink"
               }`}
@@ -145,7 +168,28 @@ export default function AdminReportsPage() {
       </div>
 
       <div role="tabpanel" id="panel-checkout" aria-labelledby="tab-checkout" hidden={tab !== "checkout"}>
-        <CheckoutFlagList dataset={dataset} corrections={corrections} onCorrectionChanged={handleCorrectionChanged} />
+        {sendReturnMonth && (
+          <button
+            type="button"
+            onClick={() => {
+              setSendReturnMonth(null);
+              setTab("send");
+            }}
+            className="mb-3 text-body font-medium text-navy underline hover:text-teal-dark transition-colors duration-200 cursor-pointer"
+          >
+            ← {ymLabel(sendReturnMonth)} 발송으로 돌아가기
+          </button>
+        )}
+        <CheckoutFlagList
+          dataset={dataset}
+          corrections={corrections}
+          month={shownCheckoutMonth}
+          onMonthChange={(m) => {
+            setCheckoutMonth(m);
+            setTab("checkout", m);
+          }}
+          onCorrectionChanged={handleCorrectionChanged}
+        />
       </div>
 
       <div role="tabpanel" id="panel-link" aria-labelledby="tab-link" hidden={tab !== "link"}>
@@ -153,7 +197,15 @@ export default function AdminReportsPage() {
       </div>
 
       <div role="tabpanel" id="panel-send" aria-labelledby="tab-send" hidden={tab !== "send"}>
-        <ReportSendCard dataset={dataset} corrections={corrections} onGoCheckout={() => setTab("checkout")} />
+        <ReportSendCard
+          dataset={dataset}
+          corrections={corrections}
+          onGoCheckout={(m) => {
+            setCheckoutMonth(m);
+            setSendReturnMonth(m);
+            setTab("checkout", m);
+          }}
+        />
       </div>
     </div>
   );

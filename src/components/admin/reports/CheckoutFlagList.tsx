@@ -14,14 +14,17 @@ type Sort = "name" | "recent" | "prov";
 export function CheckoutFlagList({
   dataset,
   corrections,
+  month,
+  onMonthChange,
   onCorrectionChanged,
 }: {
   dataset: ReportDataset;
   corrections: Record<string, ReportCorrection>;
+  /** 보는 월(YYYY-MM, ""은 전체). 발송 탭 "보정하러 가기"가 같은 달로 열 수 있게 페이지가 들고 있다 */
+  month: string;
+  onMonthChange: (month: string) => void;
   onCorrectionChanged: (key: string, date: string, correction: ReportCorrection | null) => void;
 }) {
-  const latestMonth = dataset.months[dataset.months.length - 1] ?? "";
-  const [month, setMonth] = useState<string>(latestMonth);
   const [term, setTerm] = useState("");
   const [sort, setSort] = useState<Sort>("name");
   const [showDone, setShowDone] = useState(false);
@@ -67,7 +70,7 @@ export function CheckoutFlagList({
         <ToolbarCount>
           남은 {remain}건{done > 0 && ` · 완료 ${done}건`}
         </ToolbarCount>
-        <AdminSelect value={month} onChange={(e) => setMonth(e.target.value)} aria-label="월">
+        <AdminSelect value={month} onChange={(e) => onMonthChange(e.target.value)} aria-label="월">
           <option value="">전체 월</option>
           {dataset.months
             .slice()

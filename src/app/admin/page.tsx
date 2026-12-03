@@ -132,8 +132,9 @@ export default function AdminDashboardPage() {
           value={data.pendingQuestionTotal}
           note="재원생 질문"
         />
+        {/* 이번 주 접수 전체(종료 포함)를 연다 — 할 일 탭으로 보내면 이미 종료한 건이 빠져 숫자와 목록이 달랐다 */}
         <StatTile
-          href="/admin/consultations"
+          href="/admin/consultations?tab=all&week=1"
           label="이번 주 문의"
           value={consultation.weekInquiries}
           note={`등록 ${consultation.weekEnrolled}건 · ${shortDate(consultation.weekStart)}(월)부터`}
@@ -178,7 +179,7 @@ export default function AdminDashboardPage() {
           {data.pendingQuestions.map((q) => (
             <ListRow
               key={q.id}
-              href={`/admin/questions/${q.id}`}
+              href={`/admin/questions/${q.id}?status=pending`}
               title={q.title}
               meta={q.author?.name ?? ""}
               aside={
@@ -197,7 +198,7 @@ export default function AdminDashboardPage() {
           {data.pendingStudents.map((m) => (
             <ListRow
               key={m.id}
-              href={`/admin/members/${m.id}`}
+              href={`/admin/members/${m.id}?status=pending`}
               title={m.name ?? ""}
               meta={m.school ?? ""}
               aside={

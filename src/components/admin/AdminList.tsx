@@ -92,6 +92,21 @@ export function AdminSelect({
  * 행 전체를 링크처럼: 클릭과 Enter로 연다.
  * 행 안의 버튼·체크박스는 이벤트 전파를 막아야 한다 (stopPropagation)
  */
+/**
+ * 목록 ↔ 상세를 오갈 때 주소의 필터(상태·쪽 등)만 골라 "?a=b" 꼴로 돌려준다(없으면 "").
+ * 목록은 상세 링크 뒤에, 상세는 "목록으로" 링크 뒤에 붙인다.
+ * 검색어처럼 이름·전화번호가 들어갈 수 있는 값은 keys에 넣지 않는다.
+ */
+export function pickQuery(searchParams: { get(key: string): string | null }, keys: string[]): string {
+  const out = new URLSearchParams();
+  for (const key of keys) {
+    const value = searchParams.get(key);
+    if (value) out.set(key, value);
+  }
+  const qs = out.toString();
+  return qs ? `?${qs}` : "";
+}
+
 export function rowLinkProps(onOpen: () => void) {
   return {
     tabIndex: 0,

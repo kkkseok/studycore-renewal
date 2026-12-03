@@ -68,10 +68,18 @@ export function ProfileConsultationHistory({ profileId }: { profileId: string })
         items.map(({ consultation: c, logs }) => (
           <div key={c.id} className="border border-rule bg-white card-md space-y-3">
             <div>
-              <p className="text-body font-medium text-ink">
-                {c.inquired_at} 문의 · {programLabel(c.program, c.season_year)} ·{" "}
-                {stateLabel(c.status, c.outcome)}
-              </p>
+              <div className="flex items-baseline justify-between gap-3">
+                <p className="text-body font-medium text-ink">
+                  {c.inquired_at} 문의 · {programLabel(c.program, c.season_year)} ·{" "}
+                  {stateLabel(c.status, c.outcome)}
+                </p>
+                <Link
+                  href={`/admin/consultations?id=${c.id}`}
+                  className="shrink-0 text-caption text-navy underline hover:text-teal-dark transition-colors duration-200 cursor-pointer"
+                >
+                  이 문의 열기
+                </Link>
+              </div>
               <p className="text-caption text-muted">
                 {INTAKE_CHANNEL_LABELS[c.intake_channel]} 접수
                 {c.inflow ? ` · ${INFLOW_LABELS[c.inflow]}` : ""}

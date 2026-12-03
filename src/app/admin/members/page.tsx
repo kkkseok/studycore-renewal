@@ -15,6 +15,7 @@ import {
   AdminToolbar,
   ToolbarCount,
   listStyles,
+  pickQuery,
   rowLinkProps,
 } from "@/components/admin/AdminList";
 import { createBrowserClient } from "@/lib/supabase/client";
@@ -49,6 +50,9 @@ function isFilterRole(v: string | null): v is FilterRole {
 function isFilterStatus(v: string | null): v is FilterStatus {
   return v === "all" || v === "pending" || v === "active" || v === "inactive";
 }
+
+/** 상세에 다녀와도 유지할 목록 상태. 검색어(q)는 이름이라 상세 주소에 싣지 않는다 */
+const LIST_STATE_KEYS = ["status", "role", "page"];
 
 function AdminMembersContent() {
   const router = useRouter();
@@ -221,7 +225,7 @@ function AdminMembersContent() {
                   ? `${member.school}${member.grade ? ` ${member.grade}학년` : ""}`
                   : "";
                 const phone = formatPhoneDisplay(member.phone);
-                const href = `/admin/members/${member.id}`;
+                const href = `/admin/members/${member.id}${pickQuery(searchParams, LIST_STATE_KEYS)}`;
                 return (
                   <tr
                     key={member.id}

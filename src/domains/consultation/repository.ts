@@ -103,6 +103,8 @@ export async function getConsultations(
     today: string;
     /** 이름 또는 연락처(숫자) 부분 일치. 호출측에서 특수문자를 제거해 넘긴다 */
     search?: string;
+    /** 문의일(YYYY-MM-DD) 이후만 */
+    inquiredFrom?: string;
     limit: number;
     offset: number;
   }
@@ -117,6 +119,8 @@ export async function getConsultations(
     .limit(1, { referencedTable: "consultation_logs" });
 
   query = applyTab(query, options.tab, options.today);
+
+  if (options.inquiredFrom) query = query.gte("inquired_at", options.inquiredFrom);
 
   if (options.search) {
     query = query.or(

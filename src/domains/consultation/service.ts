@@ -145,6 +145,8 @@ export async function getConsultationList(
   options?: {
     tab?: ConsultationTab;
     search?: string;
+    /** 문의일(YYYY-MM-DD) 이후만 — 대시보드 "이번 주 문의"와 같은 조건 */
+    inquiredFrom?: string;
     page?: number;
     pageSize?: number;
   }
@@ -167,6 +169,7 @@ export async function getConsultationList(
     tab: options?.tab ?? "all",
     today: todayKST(),
     search: search || undefined,
+    inquiredFrom: options?.inquiredFrom,
     limit: pageSize,
     offset,
   });
@@ -207,7 +210,7 @@ export async function getConsultationTabCounts(
 }
 
 /** 이번 주 월요일(KST) YYYY-MM-DD */
-function weekStartKST(today: string): string {
+export function weekStartKST(today: string): string {
   const [y, m, d] = today.split("-").map(Number);
   const date = new Date(Date.UTC(y, m - 1, d));
   // getUTCDay: 일 0 ~ 토 6 → 월요일까지 거슬러 올라갈 일수

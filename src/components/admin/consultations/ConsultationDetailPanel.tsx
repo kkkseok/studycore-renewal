@@ -108,6 +108,8 @@ interface Props {
   onClose: () => void;
   /** 이전 이력에서 다른 문의를 눌렀을 때 */
   onOpenOther: (id: string) => void;
+  /** 저장하지 않은 상담 기록 내용이 있는지 — 페이지가 닫기·다른 문의 열기 전에 묻는 데 쓴다 */
+  onLogDraftChange?: (hasDraft: boolean) => void;
 }
 
 export function ConsultationDetailPanel({
@@ -117,6 +119,7 @@ export function ConsultationDetailPanel({
   onDeleted,
   onClose,
   onOpenOther,
+  onLogDraftChange,
 }: Props) {
   const supabase = createBrowserClient();
   const { toast } = useToast();
@@ -165,6 +168,18 @@ export function ConsultationDetailPanel({
   const nextActionAt = watch("nextActionAt");
   const nextActionNote = watch("nextActionNote");
   const method = watch("method");
+  const hasLogDraft = watch("content").trim() !== "";
+  useEffect(() => {
+    onLogDraftChange?.(hasLogDraft);
+    return () => onLogDraftChange?.(false);
+  }, [hasLogDraft, onLogDraftChange]);
+  // 새로고침·탭 닫기로 적던 기록이 사라지지 않게 브라우저 확인을 띄운다
+  useEffect(() => {
+    if (!hasLogDraft) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [hasLogDraft]);
 
   // 다른 문의로 바뀌면 입력 중이던 값을 비우고 부가 정보를 다시 불러온다
   const loadSeq = useRef(0);

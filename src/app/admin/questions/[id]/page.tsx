@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -19,6 +19,7 @@ import { Button } from "@/components/common/Button";
 import { useToast } from "@/components/common/Toast";
 import { formatDistanceToNow } from "@/lib/utils";
 import { ConfirmModal } from "@/components/admin/ConfirmModal";
+import { pickQuery } from "@/components/admin/AdminList";
 import {
   ArrowLeft,
   Clock,
@@ -46,6 +47,8 @@ type AnswerFormData = z.infer<typeof answerFormSchema>;
 export default function AdminQuestionDetailPage() {
   const params = useParams();
   const router = useRouter();
+  // 목록(답변 대기 등)에서 들어왔으면 그 필터로 돌아간다
+  const listHref = `/admin/questions${pickQuery(useSearchParams(), ["status", "page"])}`;
   const { showToast } = useToast();
   const supabase = createBrowserClient();
 
@@ -78,7 +81,7 @@ export default function AdminQuestionDetailPage() {
   const fetchQuestion = async () => {
     if (!questionId) {
       showToast("질문 ID가 없습니다.", "error");
-      router.push("/admin/questions");
+      router.push(listHref);
       return;
     }
 
@@ -89,7 +92,7 @@ export default function AdminQuestionDetailPage() {
       setQuestion(result.question as QuestionWithAnswers);
     } else {
       showToast(result.error || "질문을 찾을 수 없습니다.", "error");
-      router.push("/admin/questions");
+      router.push(listHref);
     }
     setIsLoading(false);
   };
@@ -149,7 +152,7 @@ export default function AdminQuestionDetailPage() {
       <div className="py-12 text-center">
         <p className="text-muted">질문을 찾을 수 없습니다.</p>
         <Link
-          href="/admin/questions"
+          href={listHref}
           className="mt-4 inline-block text-teal hover:underline transition-colors duration-200 cursor-pointer"
         >
           목록으로 돌아가기
@@ -163,7 +166,7 @@ export default function AdminQuestionDetailPage() {
       {/* 상단 */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Link
-          href="/admin/questions"
+          href={listHref}
           className="inline-flex items-center gap-2 text-muted hover:text-ink text-body transition-colors duration-200 cursor-pointer"
         >
           <ArrowLeft size={16} />
@@ -386,7 +389,7 @@ export default function AdminQuestionDetailPage() {
           const result = await deleteQuestion(supabase, question.id);
           if (result.success) {
             showToast("질문이 삭제되었습니다.", "success");
-            router.push("/admin/questions");
+            router.push(listHref);
           } else {
             showToast(result.error || "삭제에 실패했습니다.", "error");
           }

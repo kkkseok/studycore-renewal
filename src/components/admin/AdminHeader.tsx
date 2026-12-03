@@ -1,8 +1,9 @@
 "use client";
 
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Globe } from "lucide-react";
+import { pickQuery } from "@/components/admin/AdminList";
 
 interface Crumb {
   label: string;
@@ -102,15 +103,17 @@ export function AdminHeader() {
   const crumbs = getAdminCrumbs(pathname);
   const current = crumbs[crumbs.length - 1];
   const parents = crumbs.slice(0, -1);
+  // 목록에서 실려 온 필터(상태·쪽)는 맨 앞 목록 링크에도 붙인다 — 본문 "목록으로"와 같은 곳으로 돌아가게
+  const listQuery = pickQuery(useSearchParams(), ["status", "role", "page"]);
 
   return (
     <header className="sticky top-0 z-30 border-b border-rule bg-white">
       <div className="flex h-12 items-center justify-between gap-4 pl-14 pr-4 lg:px-6">
         <div className="flex min-w-0 items-center gap-1.5">
-          {parents.map((crumb) => (
+          {parents.map((crumb, i) => (
             <span key={crumb.href} className="hidden items-center gap-1.5 sm:flex">
               <Link
-                href={crumb.href}
+                href={i === 0 ? `${crumb.href}${listQuery}` : crumb.href}
                 className="whitespace-nowrap text-body text-muted hover:text-ink transition-colors duration-200 cursor-pointer"
               >
                 {crumb.label}

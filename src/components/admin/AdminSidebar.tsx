@@ -169,7 +169,11 @@ export function AdminSidebar() {
     <div className="flex h-full flex-col">
       {/* 로고 (헤더와 같은 높이) */}
       <div className="flex h-12 shrink-0 items-center justify-between border-b border-rule px-4">
-        <Link href="/admin" className="flex items-baseline gap-1.5 cursor-pointer">
+        {/* 조교는 /admin(대시보드)에 들어갈 수 없어 공개 홈으로 튕긴다 → 로그인 뒤 가는 상담 화면으로 */}
+        <Link
+          href={isAssistantRole ? "/admin/consultations" : "/admin"}
+          className="flex items-baseline gap-1.5 cursor-pointer"
+        >
           <span className="text-subhead font-bold tracking-heading text-navy">STUDYCORE</span>
           <span className="text-caption text-muted">관리</span>
         </Link>
@@ -273,8 +277,9 @@ export function AdminSidebar() {
       {/* 사이드바 — 데스크탑: 항상 표시, 모바일: 오버레이 */}
       <aside
         className={cn(
-          "fixed left-0 top-0 z-50 h-screen w-52 border-r border-rule bg-white transition-transform duration-200",
-          isMobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
+          "fixed left-0 top-0 z-50 h-screen w-52 border-r border-rule bg-white transition-[transform,visibility] duration-200",
+          // invisible: 휴대폰에서 닫힌 메뉴에 키보드 포커스가 들어가지 않게 (화면 밖으로 밀기만 하면 Tab이 닿는다)
+          isMobileOpen ? "translate-x-0" : "-translate-x-full invisible lg:visible lg:translate-x-0"
         )}
       >
         {sidebarContent}

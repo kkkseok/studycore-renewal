@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -9,6 +9,7 @@ import { ArrowLeft, Save, FileText } from "lucide-react";
 import { Button } from "@/components/common/Button";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { RoleBadge } from "@/components/admin/RoleBadge";
+import { pickQuery } from "@/components/admin/AdminList";
 import { ConfirmModal } from "@/components/admin/ConfirmModal";
 import { createBrowserClient } from "@/lib/supabase/client";
 import { formatDate } from "@/lib/utils";
@@ -36,6 +37,8 @@ type MemberFormValues = {
 
 export default function AdminMemberDetailPage() {
   const params = useParams();
+  // 목록(승인 대기 등)에서 들어왔으면 그 필터로 돌아간다
+  const listHref = `/admin/members${pickQuery(useSearchParams(), ["status", "role", "page"])}`;
   const supabase = createBrowserClient();
   const { toast } = useToast();
 
@@ -158,7 +161,7 @@ export default function AdminMemberDetailPage() {
     return (
       <div className="py-12 text-center">
         <p className="text-muted">회원을 찾을 수 없습니다.</p>
-        <Link href="/admin/members" className="mt-4 text-teal hover:underline">
+        <Link href={listHref} className="mt-4 text-teal hover:underline">
           목록으로 돌아가기
         </Link>
       </div>
@@ -170,7 +173,7 @@ export default function AdminMemberDetailPage() {
       {/* 상단 */}
       <div className="flex items-center justify-between">
         <Link
-          href="/admin/members"
+          href={listHref}
           className="flex items-center gap-2 text-muted hover:text-ink transition-colors duration-200"
         >
           <ArrowLeft className="h-4 w-4" />

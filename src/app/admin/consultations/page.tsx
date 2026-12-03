@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Plus, Search } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { ArrowLeft, Plus, Search, X } from "lucide-react";
 import { Badge, Button, Pagination } from "@/components/common";
 import { useToast } from "@/components/common/Toast";
+import { ConfirmModal } from "@/components/admin/ConfirmModal";
 import { ConsultationDetailPanel } from "@/components/admin/consultations/ConsultationDetailPanel";
 import { ConsultationIntakeModal } from "@/components/admin/consultations/ConsultationIntakeModal";
 import {
@@ -21,10 +23,12 @@ import {
   getConsultation,
   getConsultationList,
   getConsultationTabCounts,
+  weekStartKST,
 } from "@/domains/consultation/service";
 import {
   INFLOW_LABELS,
   INTAKE_CHANNEL_LABELS,
+  consultationTabValues,
   todayKST,
   type Consultation,
   type ConsultationListItem,
@@ -79,7 +83,14 @@ export default function AdminConsultationsPage() {
   const [items, setItems] = useState<ConsultationListItem[]>([]);
   const [total, setTotal] = useState(0);
   const [counts, setCounts] = useState<Record<ConsultationTab, number> | null>(null);
-  const [tab, setTab] = useState<ConsultationTab>("todo");
+  // 탭·이번 주 필터·열린 문의는 주소(?tab=&week=1&id=)에 남긴다 → 새로고침해도 보던 곳으로 돌아온다
+  const searchParams = useSearchParams();
+  const [tab, setTab] = useState<ConsultationTab>(() => {
+    const t = searchParams.get("tab");
+    return consultationTabValues.find((v) => v === t) ?? "todo";
+  });
+  // 대시보드 "이번 주 문의"에서 들어온 필터: 이번 주(월요일부터) 접수한 문의만
+  const [weekOnly, setWeekOnly] = useState(() => searchParams.get("week") === "1");
   const [page, setPage] = useState(1);
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
@@ -88,6 +99,7 @@ export default function AdminConsultationsPage() {
   const [isIntakeOpen, setIsIntakeOpen] = useState(false);
 
   const today = todayKST();
+  const weekStart = weekStartKST(today);
 
   // 늦게 도착한 이전 조회 응답이 최신 화면을 덮어쓰지 않도록 마지막 조회만 반영
   const fetchSeq = useRef(0);
@@ -98,7 +110,13 @@ export default function AdminConsultationsPage() {
       if (!options?.silent) setIsLoading(true);
       try {
         const [list, tabCounts] = await Promise.all([
-          getConsultationList(supabase, { tab, search, page, pageSize: PAGE_SIZE }),
+          getConsultationList(supabase, {
+            tab,
+            search,
+            inquiredFrom: weekOnly ? weekStart : undefined,
+            page,
+            pageSize: PAGE_SIZE,
+          }),
           getConsultationTabCounts(supabase),
         ]);
         if (seq !== fetchSeq.current) return;
@@ -124,7 +142,7 @@ export default function AdminConsultationsPage() {
         if (seq === fetchSeq.current) setIsLoading(false);
       }
     },
-    [supabase, tab, search, page, toast]
+    [supabase, tab, search, weekOnly, weekStart, page, toast]
   );
 
   useEffect(() => {
@@ -174,17 +192,40 @@ export default function AdminConsultationsPage() {
     void fetchData({ silent: true });
   };
 
-  const openSeq = useRef(0);
-  const selectItem = (item: Consultation | null) => {
-    openSeq.current++;
-    setSelected(item);
+  // 저장하지 않은 상담 기록이 있으면 닫기·다른 문의 열기 전에 묻는다 (패널이 새로 만들어지며 입력이 사라진다)
+  const hasLogDraft = useRef(false);
+  const handleLogDraftChange = useCallback((has: boolean) => {
+    hasLogDraft.current = has;
+  }, []);
+  const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
+  const leaveGuard = (action: () => void) => {
+    if (hasLogDraft.current) setPendingLeave(() => action);
+    else action();
   };
+
+  // 선택을 바꾸거나 닫을 때마다 순번을 올린다 → 그 전에 시작한 문의 조회(이전 이력·?id=)가
+  // 늦게 도착해도 닫은 상세를 다시 열거나 방금 고른 문의를 바꾸지 않는다
+  const openSeq = useRef(0);
+  // 불러오는 중인 ?id= (주소에서 지우지 않으려고 기억한다)
+  const pendingId = useRef<string | null>(null);
+  const select = (next: Consultation | null) => {
+    openSeq.current++;
+    // 직접 고르거나 닫았으면 불러오던 ?id=는 버린다 — 남겨 두면 닫은 뒤 주소에 그 id가 되살아나 새로고침 때 열린다
+    pendingId.current = null;
+    setSelected(next);
+  };
+  const selectItem = (item: Consultation) => {
+    if (item.id === selected?.id) return;
+    leaveGuard(() => select(item));
+  };
+  const closePanel = () => leaveGuard(() => select(null));
   const handleOpenOther = async (id: string) => {
     const seq = ++openSeq.current;
     try {
       const other = await getConsultation(supabase, id);
       if (seq !== openSeq.current) return;
-      if (other) setSelected(other);
+      // 조회를 기다리는 동안 적기 시작한 기록이 있으면 여기서도 묻는다 (누를 때는 비어 있었다)
+      if (other) leaveGuard(() => select(other));
       else toast({ variant: "error", description: "문의를 찾을 수 없습니다." });
     } catch {
       if (seq === openSeq.current) {
@@ -193,19 +234,44 @@ export default function AdminConsultationsPage() {
     }
   };
 
-  // 대시보드 등에서 ?id=로 들어오면 그 문의를 바로 연다 (주소는 목록 주소로 정리)
+  // 대시보드 등에서 ?id=로 들어오거나 새로고침하면 그 문의를 바로 연다
+  const [urlTick, setUrlTick] = useState(0);
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("id");
     if (!id) return;
-    window.history.replaceState(null, "", window.location.pathname);
-    void handleOpenOther(id);
+    pendingId.current = id;
+    void handleOpenOther(id).finally(() => {
+      if (pendingId.current === id) pendingId.current = null;
+      // 못 찾았거나 그 사이 닫았으면 주소에 남은 id를 지우도록 주소를 다시 맞춘다
+      setUrlTick((n) => n + 1);
+    });
     // 첫 진입 때 한 번만
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // 보던 탭·필터·문의를 주소에 맞춘다. 검색어(이름·전화번호)는 주소에 넣지 않고, 문의는 id만 남긴다.
+  // 검색 중에는 자동으로 옮겨진 "전체"가 아니라 보던 탭을 남긴다
+  const selectedId = selected?.id ?? null;
+  // 사이드바 "상담"을 다시 눌러 주소만 비워져도(화면은 그대로) 보던 상태로 다시 맞춘다
+  const urlQuery = searchParams.toString();
+  useEffect(() => {
+    const sp = new URLSearchParams();
+    const urlTab = search ? (tabBeforeSearch.current ?? tab) : tab;
+    if (urlTab !== "todo") sp.set("tab", urlTab);
+    if (weekOnly) sp.set("week", "1");
+    // 불러오는 중인 ?id=는 지우지 않는다
+    const id = selectedId ?? pendingId.current;
+    if (id) sp.set("id", id);
+    const qs = sp.toString();
+    const next = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+    if (next !== window.location.pathname + window.location.search) {
+      window.history.replaceState(null, "", next);
+    }
+  }, [tab, search, weekOnly, selectedId, urlQuery, urlTick]);
+
   const handleCreated = (created: Consultation) => {
     setIsIntakeOpen(false);
-    setSelected(created);
+    leaveGuard(() => select(created));
     void fetchData({ silent: true });
   };
 
@@ -216,7 +282,13 @@ export default function AdminConsultationsPage() {
 
   return (
     <div>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      {/* 좁은 화면에서 상세를 보는 동안에는 목록이 가려지므로 탭·검색·추가도 함께 숨긴다 (검색해도 결과가 안 보였다) */}
+      <div
+        className={cn(
+          "mb-3 flex flex-wrap items-center justify-between gap-2",
+          selected && "hidden xl:flex"
+        )}
+      >
         <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="상담 목록 구분">
           {TABS.map((t) => (
             <button
@@ -266,6 +338,24 @@ export default function AdminConsultationsPage() {
         )}
       >
         <div className={cn(selected && "hidden xl:block")}>
+          {weekOnly && (
+            <div className="mb-2 flex items-center gap-2">
+              <span className="inline-flex items-center gap-1 border border-navy bg-white py-1 pl-2.5 pr-1 text-body text-navy">
+                이번 주 접수({shortDate(weekStart)}부터){!isLoading && ` ${total}건`}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWeekOnly(false);
+                    setPage(1);
+                  }}
+                  aria-label="이번 주 접수 필터 해제"
+                  className="p-0.5 text-muted hover:text-ink transition-colors duration-200 cursor-pointer"
+                >
+                  <X className="h-4 w-4" aria-hidden />
+                </button>
+              </span>
+            </div>
+          )}
           <div className="border border-rule bg-white overflow-x-auto">
             {/* 휴대폰에서는 이름·다음 조치·문의일만 보여 가로 스크롤 없이 훑는다 */}
             <table className={`w-full text-left ${selected ? "" : "sm:min-w-[640px]"}`}>
@@ -290,7 +380,11 @@ export default function AdminConsultationsPage() {
                 ) : items.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="px-3 py-10 text-center text-body text-muted">
-                      {search ? "검색 결과가 없습니다." : EMPTY_TEXT[tab]}
+                      {search
+                        ? "검색 결과가 없습니다."
+                        : weekOnly
+                          ? "이번 주에 접수한 문의가 없습니다."
+                          : EMPTY_TEXT[tab]}
                     </td>
                   </tr>
                 ) : (
@@ -412,6 +506,15 @@ export default function AdminConsultationsPage() {
         {selected && (
           // 상단 바(48px) 아래에 붙인다. top-4였을 때 스크롤하면 이름·번호가 상단 바 뒤로 가려졌다
           <div className="xl:sticky xl:top-16 xl:max-h-[calc(100vh-5rem)] xl:overflow-y-auto">
+            {/* 좁은 화면: 목록이 가려져 있으므로 어디로 돌아가는지 적은 복귀 버튼 */}
+            <button
+              type="button"
+              onClick={closePanel}
+              className="mb-2 inline-flex items-center gap-1 text-body text-muted hover:text-ink transition-colors duration-200 cursor-pointer xl:hidden"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden />
+              {TABS.find((t) => t.value === tab)?.label} 목록으로
+            </button>
             {/* key: 문의가 바뀌면 패널을 새로 만들어 이전 문의의 입력·후보·이력이 섞이지 않게 한다 */}
             <ConsultationDetailPanel
               key={selected.id}
@@ -419,8 +522,9 @@ export default function AdminConsultationsPage() {
               canManage={canAccessAdmin}
               onChanged={handleChanged}
               onDeleted={handleDeleted}
-              onClose={() => setSelected(null)}
-              onOpenOther={handleOpenOther}
+              onClose={closePanel}
+              onOpenOther={(id) => leaveGuard(() => void handleOpenOther(id))}
+              onLogDraftChange={handleLogDraftChange}
             />
           </div>
         )}
@@ -431,6 +535,20 @@ export default function AdminConsultationsPage() {
         canManage={canAccessAdmin}
         onClose={() => setIsIntakeOpen(false)}
         onCreated={handleCreated}
+      />
+
+      <ConfirmModal
+        isOpen={pendingLeave !== null}
+        onClose={() => setPendingLeave(null)}
+        onConfirm={() => {
+          pendingLeave?.();
+          setPendingLeave(null);
+        }}
+        title="작성 중인 상담 기록이 있습니다"
+        description="저장하지 않고 나가면 적어 둔 내용이 사라집니다."
+        confirmText="저장하지 않고 나가기"
+        cancelText="계속 작성"
+        variant="warning"
       />
     </div>
   );
