@@ -14,7 +14,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 # StudyCore Web
 
 ## 개요
-관리형 학습공간 홈페이지. 공개 랜딩 + 재원생 서비스(공지·질문방·도시락) + 어드민 패널.
+관리형 학습공간 홈페이지. 공개 랜딩 + 재원생 서비스(공지·질문방·월간 학습 리포트) + 어드민 패널. 도시락 신청은 쓰지 않는 기능이다 — 코드·테이블은 남아 있지만 `middleware.ts`가 `/meal`·`/admin/meal`을 맨 앞에서 홈·어드민으로 돌려보내고 메뉴에도 없다.
 
 ## 기술 스택
 Next.js 16 (App Router, TS strict, webpack 빌드) · Tailwind v4 + @tailwindcss/typography + shadcn/ui · Supabase (PG + Auth + Storage + Edge Functions) · Zustand (sessionStorage persist) · react-hook-form + zod v4 · Tiptap · Framer Motion · @dnd-kit(정렬) · xlsx(엑셀) · isomorphic-dompurify(sanitize) · next-pwa · Playwright E2E · Vercel 배포. Path alias: `@/*` → `./src/*`
@@ -23,7 +23,8 @@ Next.js 16 (App Router, TS strict, webpack 빌드) · Tailwind v4 + @tailwindcss
 ```bash
 npm install            # 의존성 설치
 npm run dev            # localhost:3000 (webpack)
-npm run build          # 프로덕션 빌드
+npx next dev --webpack -p 3001   # 3000번을 다른 프로젝트가 쓰고 있을 때. E2E는 E2E_BASE_URL=http://localhost:3001 로 대상 주소를 바꾼다
+npm run build          # 프로덕션 빌드. next-pwa가 public/sw.js를 다시 써서 변경으로 잡힌다 → 커밋하지 말고 git checkout -- public/sw.js
 npm run lint           # ESLint
 npx tsc --noEmit       # 타입 체크
 npx playwright test              # E2E 전체 실행 (dev 서버 실행 필수)
@@ -63,7 +64,7 @@ scripts/               report-parity.cjs (리포트 집계 비교)
 `(public)`/`(member)` 라우트 그룹은 일부 페이지만 묶는다. 접근 제어는 그룹이 아니라 middleware가 결정한다.
 
 ## 환경변수
-값은 `.env.local`(로컬)과 Vercel 환경변수에 있다. 이름만 기록한다.
+값은 `.env.local`(로컬)과 Vercel 환경변수에 있다. 이름만 기록한다. 로컬 `.env.local`은 운영 DB를 가리킨다 — 로컬 서버에서 저장·삭제·발송하면 운영 데이터가 바뀌고 실제 알림이 나간다.
 
 | 구분 | 이름 | 없으면 |
 |------|------|--------|
@@ -74,6 +75,7 @@ scripts/               report-parity.cjs (리포트 집계 비교)
 | 선택 | `NEXT_PUBLIC_KAKAO_MAP_API_KEY` | 소개 페이지 카카오 지도(`LocationSection`) 미표시 |
 | 미사용 | `REVALIDATE_SECRET` | `.env.example`·`.env.local`에 있으나 현재 코드에서 참조 없음 |
 | E2E | `.env.test`의 `TEST_{ADMIN,ASSISTANT}_{USERNAME,PASSWORD}` | 인증 E2E 실패 |
+| E2E (선택) | `E2E_BASE_URL`, `E2E_WRITE`, `E2E_SHOT_DIR` | 대상 주소는 `http://localhost:3000`, 쓰기 흐름 건너뜀, 상담 E2E 화면 캡처 안 함 |
 | Edge Function (Supabase secrets, `.env.local` 아님) | `ADMIN_PHONE`, `KAKAO_CHANNEL_ID`, `SMS_API_KEY`, `SMS_API_SECRET`, `SMS_SENDER_PHONE` | 알림톡/SMS 발송용 |
 | Edge Function (Supabase secrets) | `REPORT_TEMPLATE_ID` | 월간 리포트 알림톡 템플릿 ID(Solapi 검수 승인 후 등록). 없으면 `notify-report`가 503 → 원장 화면에 실패로 표시, 아무것도 보내지 않음 |
 
@@ -87,7 +89,7 @@ scripts/               report-parity.cjs (리포트 집계 비교)
 | 재원생 (student) | 등록된 학생. 계정 상태: `pending→active→inactive` | User(시스템 사용자)와 구분 |
 | 스태프 | admin · assistant 통칭. `isStaffRole()`로 판별. `mentor`는 폐지된 역할(2026-11) — 데이터에만 남고 권한 없음(코드 `STAFF_ROLES`·DB `is_staff()`·정책 모두 제외, 스태프 로그인 거부) | |
 | Notice | 공지사항. visibility: `public`(전체 공개) vs `members_only`(회원 공개) | 비로그인·승인 대기·비활성 계정은 public만 조회 (RLS, 063) |
-| MealPeriod | 도시락 신청 기간. selection: `weekday`(요일) vs `date`(날짜) | |
+| MealPeriod | 도시락 신청 기간. selection: `weekday`(요일) vs `date`(날짜) | 지금은 쓰지 않는 기능(주소 접근 차단) |
 | Question | 재원생 Q&A. status: `pending→answered` | |
 | 학습 리포트 (report) | 독서실 입·퇴실 엑셀로 만드는 월간 리포트(Phase 15, `rpt_*`). 하루는 새벽 5시에 나뉘고, 1일 정오 전 기록은 전달에서 넘어온 것으로 보고 뺀다. 학생 키는 이름이고, 같은 이름이 겹칠 때만 `이름#좌석`이 된다. 원장이 "계정 연결"로 홈페이지 계정과 묶는다 | 리포트 학생 ≠ 재원생 계정(연결 전에는 무관). 상담 기록(Counseling)과 별개 |
 
@@ -143,7 +145,7 @@ scripts/               report-parity.cjs (리포트 집계 비교)
 - 광고·외부 링크는 `https://studycore.kr/...`(www 없음)로 건다. `www.studycore.kr`은 308 리다이렉트를 한 번 더 거친다
 
 ### 인증
-- 재원생: 카카오 OAuth → `/auth/callback` → `/register`
+- 재원생: 카카오 OAuth → `/auth/callback` → `getPostAuthDestination()`(`lib/auth-redirect.ts`)이 프로필 상태로 이동할 곳을 정한다: 새 가입·승인 대기 → `/?signup=complete`, 비활성 → `/account-inactive`, 활성인데 연락처 없음 → `/my?complete-profile=true`, 그 외 → 원래 가려던 주소. 별도 가입 페이지는 없다
 - 스태프: username → 이메일(`@studycore.internal`) 조회 → `signInWithPassword` → `verify_staff_password` RPC
 - 잠금: 5회 실패 → 15분 (`login_attempts`)
 - 로그아웃: `signOut()` → `logout()` → `window.location.href = "/"`
@@ -164,7 +166,7 @@ scripts/               report-parity.cjs (리포트 집계 비교)
    - `ADMIN_ROUTES`: admin 필수 (`/admin`)
    - `ASSISTANT_ROUTES`: staff 필수 (`/admin/guide`, `/admin/consultations`)
    - 위 3개 목록은 `src/lib/constants.ts`에 있지만, 아래 재원생/스태프 전용 라우트는 `middleware.ts` 안에 하드코딩되어 있다
-   - 재원생 전용 라우트: `/meal`, `/reviews/write`, `/questions/new` — 스태프 접근 차단 (admin→`/admin`, assistant→홈)
+   - 재원생 전용 라우트: `/meal`, `/reviews/write`, `/questions/new` — 스태프 접근 차단 (admin→`/admin`, assistant→홈). 단 `/meal`·`/admin/meal`은 이 검사보다 먼저 누구에게나 막힌다(쓰지 않는 기능)
    - 스태프 전용 라우트: `/guide` — 학생 접근 차단 (스태프는 `/manual?tab=onboarding`으로 리다이렉트)
    - `/manual` 페이지에서 스태프 전용 온보딩 탭 제공 (`?tab=onboarding`), 학생에게는 탭 미노출
    - **스태프 비밀번호 강제 변경**: `profiles.must_change_password=true`인 스태프는 보호 라우트 접근 시 `/my?force_password_change=1`로 강제 이동 (그 URL만 허용). 변경 완료 시 query 자동 제거
@@ -244,7 +246,7 @@ scripts/               report-parity.cjs (리포트 집계 비교)
 
 **UI 확인 체크리스트 예시** (UI 변경 시 반드시 이 형식으로 제시):
 ```
-확인 페이지: http://localhost:3000/admin/meal
+확인 페이지: http://localhost:3000/admin/notices
 - [ ] 테이블 렌더링 정상
 - [ ] 필터 클릭 시 데이터 갱신
 - [ ] 모바일 뷰포트(375px)에서 레이아웃 깨짐 없음
@@ -266,6 +268,7 @@ phase{N}-{name}-tasks.md    ← 작업 목록, 완료 기록
 ```
 
 ## 참조 문서
+- `STUDYCORE_SPEC_v1.0.md` — 최초 기획 명세 (planner·plan-reviewer 에이전트의 기준 문서)
 - `dev/active/PROJECT-STATUS.md` — 프로젝트 진행 현황
 - `docs/plans/` — Phase별 계획 문서
 - `.claude/skills/brand-design-system/SKILL.md` — 브랜드 디자인 규칙 스킬
