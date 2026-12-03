@@ -8,19 +8,13 @@ import { Save, Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/common/Button";
 import { createBrowserClient } from "@/lib/supabase/client";
 import { useToast } from "@/components/common/Toast";
-import {
-  getMenuVisibility,
-  getSmsTemplate,
-  updateMenuVisibility,
-  updateSmsTemplate,
-} from "@/domains/settings/service";
+import { getMenuVisibility, updateMenuVisibility } from "@/domains/settings/service";
 
 const settingsSchema = z.object({
   about: z.boolean(),
   blog: z.boolean(),
   reviews: z.boolean(),
   system: z.boolean(),
-  smsTemplate: z.string(),
 });
 
 type SettingsFormValues = z.infer<typeof settingsSchema>;
@@ -43,7 +37,6 @@ export default function AdminSettingsPage() {
       blog: false,
       reviews: false,
       system: true,
-      smsTemplate: "",
     },
   });
 
@@ -53,22 +46,17 @@ export default function AdminSettingsPage() {
     reviews: watch("reviews"),
     system: watch("system"),
   };
-  const smsTemplate = watch("smsTemplate");
 
   useEffect(() => {
     async function fetchSettings() {
       try {
-        const [visibility, template] = await Promise.all([
-          getMenuVisibility(supabase),
-          getSmsTemplate(supabase),
-        ]);
+        const visibility = await getMenuVisibility(supabase);
 
         reset({
           about: visibility.about,
           blog: visibility.blog,
           reviews: visibility.reviews,
           system: visibility.system,
-          smsTemplate: template,
         });
       } catch (error) {
         console.error("설정 조회 실패:", error);
@@ -82,15 +70,12 @@ export default function AdminSettingsPage() {
 
   const onSubmit = async (data: SettingsFormValues) => {
     try {
-      await Promise.all([
-        updateMenuVisibility(supabase, {
-          about: data.about,
-          blog: data.blog,
-          reviews: data.reviews,
-          system: data.system,
-        }),
-        updateSmsTemplate(supabase, data.smsTemplate),
-      ]);
+      await updateMenuVisibility(supabase, {
+        about: data.about,
+        blog: data.blog,
+        reviews: data.reviews,
+        system: data.system,
+      });
 
       toast({
         variant: "success",
@@ -165,24 +150,6 @@ export default function AdminSettingsPage() {
             </label>
           ))}
         </div>
-      </div>
-
-      {/* SMS 템플릿 */}
-      <div className="border border-rule bg-white p-4 md:p-6">
-        <h2 className="mb-4 text-subhead font-bold text-ink">
-          상담 신청 SMS 템플릿
-        </h2>
-        <p className="mb-4 text-body text-muted">
-          상담 신청 시 신청자에게 발송되는 SMS 내용입니다.
-        </p>
-
-        <textarea
-          value={smsTemplate}
-          onChange={(e) => setValue("smsTemplate", e.target.value)}
-          rows={6}
-          className="input-admin"
-          placeholder="SMS 템플릿을 입력하세요"
-        />
       </div>
 
       {/* 저장 버튼 */}

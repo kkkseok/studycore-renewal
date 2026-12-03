@@ -90,36 +90,6 @@ export async function updateMenuVisibility(
 }
 
 /**
- * SMS 템플릿 조회
- */
-export async function getSmsTemplate(
-  supabase: SupabaseClient
-): Promise<string> {
-  const setting = await repository.getSettingByKey(
-    supabase,
-    "sms_consult_template"
-  );
-  return setting?.value || "";
-}
-
-/**
- * SMS 템플릿 업데이트
- */
-export async function updateSmsTemplate(
-  supabase: SupabaseClient,
-  template: string
-): Promise<void> {
-  await repository.updateSetting(supabase, {
-    key: "sms_consult_template",
-    value: template,
-  });
-  const { data: { user } } = await supabase.auth.getUser();
-  if (user) {
-    void logSettingsUpdate(supabase, user.id, "sms_consult_template");
-  }
-}
-
-/**
  * 단일 설정 업데이트
  */
 export async function updateSingleSetting(
