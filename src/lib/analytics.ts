@@ -102,7 +102,7 @@ export function setAnalyticsUser(role: string | null) {
   });
 }
 
-/** 클릭된 링크에서 GA4 이벤트를 판별해 전송 (전화·카카오톡 채널·상담 페이지 링크) */
+/** 클릭된 링크에서 GA4 이벤트를 판별해 전송 (전화·카카오톡 채널·등록 신청서·상담 페이지 링크) */
 export function trackLinkClick(anchor: HTMLAnchorElement) {
   const href = anchor.getAttribute("href") ?? "";
   const location =
@@ -115,6 +115,12 @@ export function trackLinkClick(anchor: HTMLAnchorElement) {
   }
   if (href.includes("pf.kakao.com")) {
     trackEvent("contact_click", { method: "kakao", location });
+    return;
+  }
+  // 등록 신청서(Google 폼) 링크 — 공지·홈 팝업 본문에 들어간다. 클릭 수이지 등록 완료 수가 아니다.
+  // (2026-12-03 실측: GA4 자동 이탈 클릭이 잡히지 않아 이 경로가 통째로 보이지 않았다)
+  if (href.includes("forms.gle") || href.includes("docs.google.com/forms")) {
+    trackEvent("enroll_form_click", { location });
     return;
   }
 
