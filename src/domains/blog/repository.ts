@@ -159,8 +159,9 @@ export async function getAllPosts(
     )
     .order("created_at", { ascending: false });
 
-  if (options?.publishedOnly) {
-    query = query.eq("is_published", true);
+  // true: 발행만, false: 임시저장만, 없음: 전체 — 조회에서 걸러야 총건수·쪽 계산이 결과와 맞는다
+  if (options?.publishedOnly !== undefined) {
+    query = query.eq("is_published", options.publishedOnly);
   }
 
   if (options?.search) {

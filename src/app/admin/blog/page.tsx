@@ -44,11 +44,7 @@ export default function AdminBlogPage() {
     });
 
     if (result.success) {
-      // 필터가 draft일 때는 발행되지 않은 포스트만 표시
-      const filteredPosts = filter === "draft"
-        ? result.posts.filter(p => !p.is_published)
-        : result.posts;
-      setPosts(filteredPosts);
+      setPosts(result.posts);
       setTotal(result.total);
     }
     setIsLoading(false);
