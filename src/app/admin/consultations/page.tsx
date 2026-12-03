@@ -300,8 +300,7 @@ export default function AdminConsultationsPage() {
                       ? toKSTDate(item.last_contact_at)
                       : null;
                     const elapsed = diffDays(lastContact ?? item.inquired_at, today);
-                    // 기본값(연락함·웹 접수·유입 미확인)은 표시하지 않고 예외만 보인다
-                    const showBadge = item.status !== "contacted";
+                    // 기본값(웹 접수·유입 미확인)은 표시하지 않고 예외만 보인다. 상태는 늘 표시(원장 요청 2026-12-03)
                     const program = item.program
                       ? programLabel(item.program, item.season_year)
                       : null;
@@ -335,15 +334,13 @@ export default function AdminConsultationsPage() {
                             <span className="text-body font-medium text-ink whitespace-nowrap">
                               {displayName(item.name)}
                             </span>
-                            {showBadge && (
-                              <Badge
-                                variant={STATUS_BADGE_VARIANT[item.status]}
-                                size="sm"
-                                className="shrink-0 whitespace-nowrap"
-                              >
-                                {stateLabel(item.status, item.outcome)}
-                              </Badge>
-                            )}
+                            <Badge
+                              variant={STATUS_BADGE_VARIANT[item.status]}
+                              size="sm"
+                              className="shrink-0 whitespace-nowrap"
+                            >
+                              {stateLabel(item.status, item.outcome)}
+                            </Badge>
                           </div>
                           <p className="text-caption text-muted whitespace-nowrap tabular-nums">
                             {[item.grade, formatPhoneDisplay(item.phone)]
